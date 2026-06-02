@@ -1,0 +1,330 @@
+* {
+  box-sizing: border-box;
+  font-family: Arial, sans-serif;
+}
+
+body {
+  margin: 0;
+  background: #eef4ff;
+  color: #172033;
+}
+
+.app {
+  display: flex;
+  min-height: 100vh;
+}
+
+.sidebar {
+  width: 255px;
+  padding: 24px;
+  background: linear-gradient(180deg, #132b5c, #2454b8);
+  color: white;
+}
+
+.brand {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 30px;
+}
+
+.logo {
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  background: white;
+  color: #2454b8;
+  display: grid;
+  place-items: center;
+  font-weight: bold;
+}
+
+.brand h2,
+.brand p {
+  margin: 0;
+}
+
+.brand p {
+  opacity: 0.85;
+  font-size: 13px;
+}
+
+.nav {
+  width: 100%;
+  padding: 13px;
+  margin-bottom: 12px;
+  border: none;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.15);
+  color: white;
+  text-align: left;
+  cursor: pointer;
+  font-weight: bold;
+}
+
+.nav:hover,
+.nav.active {
+  background: white;
+  color: #2454b8;
+}
+
+.main {
+  flex: 1;
+  padding: 26px;
+}
+
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 24px;
+}
+
+.topbar h1,
+.topbar p {
+  margin: 0;
+}
+
+.cashier-card {
+  background: white;
+  padding: 14px 18px;
+  border-radius: 16px;
+  box-shadow: 0 8px 22px rgba(36, 84, 184, 0.12);
+}
+
+.cashier-card span {
+  display: block;
+  font-size: 12px;
+  color: #60708d;
+}
+
+.page {
+  display: none;
+}
+
+.active-page {
+  display: block;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 18px;
+  margin-bottom: 22px;
+}
+
+.stat-card,
+.panel {
+  background: white;
+  border-radius: 20px;
+  padding: 22px;
+  box-shadow: 0 8px 22px rgba(36, 84, 184, 0.12);
+}
+
+.stat-card span,
+.muted {
+  color: #60708d;
+}
+
+.stat-card h2 {
+  margin: 8px 0 0;
+}
+
+.highlight {
+  background: linear-gradient(135deg, #2454b8, #4c8dff);
+  color: white;
+}
+
+.highlight span {
+  color: #e6efff;
+}
+
+.grid-two {
+  display: grid;
+  grid-template-columns: 360px 1fr;
+  gap: 22px;
+}
+
+.form-card label {
+  display: block;
+  margin-top: 12px;
+  font-weight: bold;
+  font-size: 14px;
+}
+
+input,
+select {
+  width: 100%;
+  padding: 12px;
+  margin-top: 6px;
+  border: 1px solid #c9d7ef;
+  border-radius: 12px;
+  outline: none;
+}
+
+input:focus,
+select:focus {
+  border-color: #2454b8;
+}
+
+button {
+  cursor: pointer;
+}
+
+.primary,
+.ghost,
+.print,
+.danger {
+  width: 100%;
+  padding: 12px;
+  border-radius: 12px;
+  border: none;
+  margin-top: 12px;
+  font-weight: bold;
+}
+
+.primary {
+  background: #2454b8;
+  color: white;
+}
+
+.ghost {
+  background: #eef4ff;
+  color: #2454b8;
+}
+
+.print {
+  background: #16a34a;
+  color: white;
+}
+
+.danger {
+  background: #ef4444;
+  color: white;
+  width: auto;
+  padding: 10px 14px;
+}
+
+.table-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.table-head input {
+  max-width: 260px;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 13px;
+  text-align: left;
+  border-bottom: 1px solid #edf1f8;
+}
+
+th {
+  color: #60708d;
+  font-size: 13px;
+}
+
+.action-btn {
+  padding: 7px 10px;
+  border: none;
+  border-radius: 8px;
+  margin-right: 5px;
+  color: white;
+}
+
+.edit {
+  background: #f59e0b;
+}
+
+.delete {
+  background: #ef4444;
+}
+
+.view {
+  background: #2454b8;
+}
+
+.receipt-box {
+  background: #f8fbff;
+  border: 1px dashed #9bb6e8;
+  border-radius: 16px;
+  padding: 18px;
+  min-height: 300px;
+}
+
+.payslip-line {
+  display: flex;
+  justify-content: space-between;
+  border-bottom: 1px solid #e6edf8;
+  padding: 8px 0;
+}
+
+.net-pay {
+  margin-top: 12px;
+  padding: 14px;
+  border-radius: 14px;
+  background: #2454b8;
+  color: white;
+  display: flex;
+  justify-content: space-between;
+  font-size: 18px;
+  font-weight: bold;
+}
+
+@media (max-width: 980px) {
+  .app {
+    flex-direction: column;
+  }
+
+  .sidebar {
+    width: 100%;
+  }
+
+  .stats,
+  .grid-two {
+    grid-template-columns: 1fr;
+  }
+
+  .topbar,
+  .table-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+
+  .payslip,
+  .payslip * {
+    visibility: visible;
+  }
+
+  .payslip {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    box-shadow: none;
+  }
+
+  .print {
+    display: none;
+  }
+}
