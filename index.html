@@ -4,11 +4,19 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PayWise Payroll System</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+  <button id="menuToggle" class="menu-toggle" type="button" aria-label="Toggle navigation">
+    <svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+  </button>
+  <div id="sidebarOverlay" class="sidebar-overlay"></div>
+
   <div class="app">
-    <aside class="sidebar">
+    <aside class="sidebar" id="sidebar">
       <div class="brand">
         <div class="logo">PW</div>
         <div>
@@ -16,54 +24,131 @@
           <p>Payroll Manager</p>
         </div>
       </div>
-      <button class="nav active" data-section="dashboard">Dashboard</button>
-      <button class="nav" data-section="employees">Employees</button>
-      <button class="nav" data-section="payroll">Run Payroll</button>
-      <button class="nav" data-section="history">Payroll History</button>
+
+      <nav class="nav-list">
+        <button class="nav active" data-section="dashboard" data-title="Dashboard" data-subtitle="Overview of payroll activity">
+          <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>
+          <span>Dashboard</span>
+        </button>
+        <button class="nav" data-section="employees" data-title="Employees" data-subtitle="Manage your workforce records">
+          <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2.5 20c0-3.6 2.9-6.2 6.5-6.2s6.5 2.6 6.5 6.2"/><circle cx="18" cy="8" r="2.6"/><path d="M15.6 13.9c2.9.3 5.4 2.7 5.4 6.1"/></svg>
+          <span>Employees</span>
+        </button>
+        <button class="nav" data-section="payroll" data-title="Run Payroll" data-subtitle="Compute pay and generate payslips">
+          <svg viewBox="0 0 24 24"><rect x="4" y="2.5" width="16" height="19" rx="2.5"/><path d="M8 7h8M8 11h3M13.5 11h2.5M8 15h3M13.5 15h2.5M8 18.5h3"/></svg>
+          <span>Run Payroll</span>
+        </button>
+        <button class="nav" data-section="history" data-title="Payroll History" data-subtitle="Browse past payroll runs">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></svg>
+          <span>Payroll History</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="ledger-mark">
+          <span>Books balanced automatically</span>
+        </div>
+      </div>
     </aside>
 
     <main class="main">
       <header class="topbar">
         <div>
-          <h1>Payroll System</h1>
-          <p id="today"></p>
+          <p class="eyebrow">PayWise</p>
+          <h1 id="pageTitle">Dashboard</h1>
+          <p class="page-subtitle" id="pageSubtitle">Overview of payroll activity</p>
         </div>
-        <div class="cashier-card">
-          <span>Admin</span>
-          <strong>HR Payroll Officer</strong>
+        <div class="topbar-right">
+          <div class="date-pill" id="today"></div>
+          <div class="admin-card">
+            <div class="avatar">A</div>
+            <div>
+              <strong>HR Payroll Officer</strong>
+              <span>Administrator</span>
+            </div>
+          </div>
         </div>
       </header>
 
       <section id="dashboard" class="page active-page">
         <div class="stats">
-          <div class="stat-card">
+          <div class="stat-card" data-accent="info">
+            <div class="stat-icon">
+              <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2.5 20c0-3.6 2.9-6.2 6.5-6.2s6.5 2.6 6.5 6.2"/><circle cx="18" cy="8" r="2.6"/><path d="M15.6 13.9c2.9.3 5.4 2.7 5.4 6.1"/></svg>
+            </div>
             <span>Total Employees</span>
             <h2 id="totalEmployees">0</h2>
           </div>
-          <div class="stat-card">
+          <div class="stat-card" data-accent="gold">
+            <div class="stat-icon">
+              <svg viewBox="0 0 24 24"><path d="M3 10.5 12 4l9 6.5"/><path d="M5 9.5V20h14V9.5"/><path d="M9.5 20v-6h5v6"/></svg>
+            </div>
             <span>Total Gross Pay</span>
-            <h2>₱<span id="totalGross">0.00</span></h2>
+            <h2>&#8369;<span id="totalGross">0.00</span></h2>
           </div>
-          <div class="stat-card">
+          <div class="stat-card" data-accent="danger">
+            <div class="stat-icon">
+              <svg viewBox="0 0 24 24"><path d="M12 3v18M17 7.5c0-2-2.2-3.5-5-3.5s-5 1.5-5 3.5 2.2 3 5 3.5 5 1.5 5 3.5-2.2 3.5-5 3.5-5-1.5-5-3.5"/></svg>
+            </div>
             <span>Total Deductions</span>
-            <h2>₱<span id="totalDeductions">0.00</span></h2>
+            <h2>&#8369;<span id="totalDeductions">0.00</span></h2>
           </div>
-          <div class="stat-card highlight">
+          <div class="stat-card highlight" data-accent="highlight">
+            <div class="stat-icon">
+              <svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12.5" rx="2.5"/><circle cx="12" cy="12.2" r="3"/><path d="M6.5 6V4.8A1.8 1.8 0 0 1 8.3 3h7.4a1.8 1.8 0 0 1 1.8 1.8V6"/></svg>
+            </div>
             <span>Total Net Pay</span>
-            <h2>₱<span id="totalNet">0.00</span></h2>
+            <h2>&#8369;<span id="totalNet">0.00</span></h2>
           </div>
         </div>
 
-        <div class="panel">
-          <h2>Payroll Overview</h2>
-          <p class="muted">This system calculates employee salary, overtime, deductions, and final net pay. Data is saved in your browser using localStorage.</p>
+        <div class="quick-actions">
+          <button type="button" class="qa-btn" onclick="showSection('employees')">
+            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+            Add Employee
+          </button>
+          <button type="button" class="qa-btn qa-primary" onclick="showSection('payroll')">
+            <svg viewBox="0 0 24 24"><rect x="4" y="2.5" width="16" height="19" rx="2.5"/><path d="M8 7h8M8 11h3M13.5 11h2.5M8 15h3M13.5 15h2.5"/></svg>
+            Run Payroll
+          </button>
+          <button type="button" class="qa-btn" onclick="showSection('history')">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></svg>
+            View History
+          </button>
+        </div>
+
+        <div class="dash-grid">
+          <div class="panel">
+            <h2>Payroll Overview</h2>
+            <p class="muted">This system calculates employee salary, overtime, deductions, and final net pay. Data is saved automatically in your browser using localStorage, so your records stay put between visits.</p>
+          </div>
+
+          <div class="panel">
+            <div class="table-head">
+              <h2>Recent Payroll Transactions</h2>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Employee</th>
+                    <th>Date</th>
+                    <th>Net Pay</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="recentTransactions"></tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </section>
 
       <section id="employees" class="page">
         <div class="grid-two">
           <form id="employeeForm" class="panel form-card">
-            <h2>Add / Update Employee</h2>
+            <h2 id="employeeFormTitle">Add Employee</h2>
+            <p class="muted form-hint">Fill in the details below to add a new team member or update an existing one.</p>
             <input type="hidden" id="employeeId" />
 
             <label>Employee Name</label>
@@ -85,14 +170,29 @@
             <label>Daily Rate</label>
             <input type="number" id="dailyRate" placeholder="Example: 500" required />
 
-            <button type="submit" class="primary">Save Employee</button>
-            <button type="button" class="ghost" onclick="resetEmployeeForm()">Clear</button>
+            <div class="form-actions">
+              <button type="submit" class="primary">Save Employee</button>
+              <button type="button" class="ghost" onclick="resetEmployeeForm()">Clear</button>
+            </div>
           </form>
 
           <div class="panel">
             <div class="table-head">
               <h2>Employee List</h2>
-              <input type="text" id="searchEmployee" placeholder="Search employee..." onkeyup="renderEmployees()" />
+              <div class="table-controls">
+                <div class="search-field">
+                  <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+                  <input type="text" id="searchEmployee" placeholder="Search by name, position, dept..." onkeyup="renderEmployees()" />
+                </div>
+                <select id="filterDepartment" onchange="renderEmployees()">
+                  <option value="">All departments</option>
+                  <option>Admin</option>
+                  <option>Sales</option>
+                  <option>Operations</option>
+                  <option>IT</option>
+                  <option>Finance</option>
+                </select>
+              </div>
             </div>
             <div class="table-wrap">
               <table>
@@ -116,6 +216,7 @@
         <div class="grid-two">
           <form id="payrollForm" class="panel form-card">
             <h2>Run Payroll</h2>
+            <p class="muted form-hint">Select an employee and enter the pay period details.</p>
 
             <label>Select Employee</label>
             <select id="payEmployee" required></select>
@@ -129,24 +230,41 @@
             <label>Bonus / Allowance</label>
             <input type="number" id="bonus" placeholder="Example: 1000" value="0" required />
 
-            <label>SSS Deduction</label>
-            <input type="number" id="sss" value="250" required />
+            <div class="deduction-group">
+              <label>SSS Deduction</label>
+              <input type="number" id="sss" value="250" required />
 
-            <label>PhilHealth Deduction</label>
-            <input type="number" id="philhealth" value="200" required />
+              <label>PhilHealth Deduction</label>
+              <input type="number" id="philhealth" value="200" required />
 
-            <label>Pag-IBIG Deduction</label>
-            <input type="number" id="pagibig" value="100" required />
+              <label>Pag-IBIG Deduction</label>
+              <input type="number" id="pagibig" value="100" required />
+            </div>
+
+            <div class="live-preview" id="livePreview">
+              <div class="lp-row"><span>Gross Pay</span><strong id="lpGross">&#8369;0.00</strong></div>
+              <div class="lp-row"><span>Total Deductions</span><strong id="lpDeductions">&#8369;0.00</strong></div>
+              <div class="lp-net"><span>Net Pay</span><strong id="lpNet">&#8369;0.00</strong></div>
+            </div>
 
             <button type="submit" class="primary">Generate Payslip</button>
           </form>
 
           <div class="panel payslip">
-            <h2>Payslip Preview</h2>
-            <div id="payslipOutput" class="receipt-box">
-              <p class="muted">No payslip generated yet.</p>
+            <div class="table-head">
+              <h2>Payslip Preview</h2>
+              <button class="print" onclick="printPayslip()">
+                <svg viewBox="0 0 24 24"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2M6 14h12v7H6z"/></svg>
+                Print Payslip
+              </button>
             </div>
-            <button class="print" onclick="printPayslip()">Print Payslip</button>
+            <div id="payslipOutput" class="receipt-box">
+              <div class="empty-state">
+                <svg viewBox="0 0 24 24"><rect x="4" y="2.5" width="16" height="19" rx="2.5"/><path d="M8 7h8M8 11h8M8 15h5"/></svg>
+                <p class="muted">No payslip generated yet.</p>
+                <span class="muted small">Fill in the form and click Generate Payslip.</span>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -155,7 +273,16 @@
         <div class="panel">
           <div class="table-head">
             <h2>Payroll History</h2>
-            <button class="danger" onclick="clearHistory()">Clear History</button>
+            <div class="table-controls">
+              <div class="search-field">
+                <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+                <input type="text" id="searchHistory" placeholder="Search by employee..." onkeyup="renderHistory()" />
+              </div>
+              <button class="danger" onclick="clearHistory()">
+                <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7m2 0-.8 12.1a2 2 0 0 1-2 1.9H9.8a2 2 0 0 1-2-1.9L7 7"/></svg>
+                Clear History
+              </button>
+            </div>
           </div>
           <div class="table-wrap">
             <table>
@@ -166,6 +293,7 @@
                   <th>Gross Pay</th>
                   <th>Deductions</th>
                   <th>Net Pay</th>
+                  <th>Status</th>
                   <th>Action</th>
                 </tr>
               </thead>
