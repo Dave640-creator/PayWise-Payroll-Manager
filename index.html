@@ -42,6 +42,14 @@
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></svg>
           <span>Payroll History</span>
         </button>
+        <button class="nav" data-section="reports" data-title="Reports" data-subtitle="Payroll summary and department breakdown">
+          <svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>
+          <span>Reports</span>
+        </button>
+        <button class="nav" data-section="settings" data-title="Settings" data-subtitle="Company info, deductions, backup">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>Settings</span>
+        </button>
       </nav>
 
       <div class="sidebar-footer">
@@ -76,7 +84,7 @@
             <div class="stat-icon">
               <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2.5 20c0-3.6 2.9-6.2 6.5-6.2s6.5 2.6 6.5 6.2"/><circle cx="18" cy="8" r="2.6"/><path d="M15.6 13.9c2.9.3 5.4 2.7 5.4 6.1"/></svg>
             </div>
-            <span>Total Employees</span>
+            <span>Active Employees</span>
             <h2 id="totalEmployees">0</h2>
           </div>
           <div class="stat-card" data-accent="gold">
@@ -115,12 +123,16 @@
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></svg>
             View History
           </button>
+          <button type="button" class="qa-btn" onclick="showSection('reports')">
+            <svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>
+            View Reports
+          </button>
         </div>
 
         <div class="dash-grid">
           <div class="panel">
             <h2>Payroll Overview</h2>
-            <p class="muted">This system calculates employee salary, overtime, deductions, and final net pay. Data is saved automatically in your browser using localStorage, so your records stay put between visits.</p>
+            <p class="muted">This system calculates employee salary, overtime, deductions, and final net pay per payroll period. Data is saved automatically in your browser using localStorage, so your records stay put between visits. Use Settings to back up your data regularly.</p>
           </div>
 
           <div class="panel">
@@ -132,7 +144,7 @@
                 <thead>
                   <tr>
                     <th>Employee</th>
-                    <th>Date</th>
+                    <th>Period</th>
                     <th>Net Pay</th>
                     <th>Status</th>
                   </tr>
@@ -151,6 +163,8 @@
             <p class="muted form-hint">Fill in the details below to add a new team member or update an existing one.</p>
             <input type="hidden" id="employeeId" />
 
+            <div class="empcode-preview" id="empCodePreview">Employee ID will be auto-generated</div>
+
             <label>Employee Name</label>
             <input type="text" id="empName" placeholder="Enter employee name" required />
 
@@ -167,8 +181,32 @@
               <option>Finance</option>
             </select>
 
-            <label>Daily Rate</label>
-            <input type="number" id="dailyRate" placeholder="Example: 500" required />
+            <div class="form-row-2">
+              <div>
+                <label>Daily Rate</label>
+                <input type="number" id="dailyRate" min="1" step="0.01" placeholder="Example: 500" required />
+              </div>
+              <div>
+                <label>Status</label>
+                <select id="empStatus" required>
+                  <option value="Active">Active</option>
+                  <option value="On Leave">On Leave</option>
+                  <option value="Inactive">Inactive</option>
+                  <option value="Terminated">Terminated</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-row-2">
+              <div>
+                <label>Date Hired</label>
+                <input type="date" id="empDateHired" />
+              </div>
+              <div>
+                <label>Contact Number</label>
+                <input type="text" id="empContact" placeholder="Optional" />
+              </div>
+            </div>
 
             <div class="form-actions">
               <button type="submit" class="primary">Save Employee</button>
@@ -182,7 +220,7 @@
               <div class="table-controls">
                 <div class="search-field">
                   <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
-                  <input type="text" id="searchEmployee" placeholder="Search by name, position, dept..." onkeyup="renderEmployees()" />
+                  <input type="text" id="searchEmployee" placeholder="Search by ID, name, position..." onkeyup="renderEmployees()" />
                 </div>
                 <select id="filterDepartment" onchange="renderEmployees()">
                   <option value="">All departments</option>
@@ -192,16 +230,25 @@
                   <option>IT</option>
                   <option>Finance</option>
                 </select>
+                <select id="filterStatus" onchange="renderEmployees()">
+                  <option value="">All statuses</option>
+                  <option>Active</option>
+                  <option>On Leave</option>
+                  <option>Inactive</option>
+                  <option>Terminated</option>
+                </select>
               </div>
             </div>
             <div class="table-wrap">
               <table>
                 <thead>
                   <tr>
+                    <th>ID</th>
                     <th>Name</th>
                     <th>Position</th>
                     <th>Dept.</th>
                     <th>Rate</th>
+                    <th>Status</th>
                     <th>Action</th>
                   </tr>
                 </thead>
@@ -216,35 +263,62 @@
         <div class="grid-two">
           <form id="payrollForm" class="panel form-card">
             <h2>Run Payroll</h2>
-            <p class="muted form-hint">Select an employee and enter the pay period details.</p>
+            <p class="muted form-hint">Select an active employee and enter the pay period details.</p>
+
+            <p class="payslip-section-label">Payroll Period</p>
+            <div class="form-row-3">
+              <div>
+                <label>Start Date</label>
+                <input type="date" id="periodStart" required />
+              </div>
+              <div>
+                <label>End Date</label>
+                <input type="date" id="periodEnd" required />
+              </div>
+              <div>
+                <label>Pay Date</label>
+                <input type="date" id="payDate" required />
+              </div>
+            </div>
 
             <label>Select Employee</label>
             <select id="payEmployee" required></select>
+            <p class="muted small" id="noActiveEmpHint" style="display:none;">No active employees available. Set an employee's status to Active first.</p>
 
             <label>Days Worked</label>
-            <input type="number" id="daysWorked" placeholder="Example: 15" required />
+            <input type="number" id="daysWorked" min="0" max="31" step="0.5" placeholder="Example: 15" required />
 
             <label>Overtime Hours</label>
-            <input type="number" id="overtimeHours" placeholder="Example: 3" value="0" required />
+            <input type="number" id="overtimeHours" min="0" step="0.5" placeholder="Example: 3" value="0" required />
 
             <label>Bonus / Allowance</label>
-            <input type="number" id="bonus" placeholder="Example: 1000" value="0" required />
+            <input type="number" id="bonus" min="0" step="0.01" placeholder="Example: 1000" value="0" required />
 
             <div class="deduction-group">
+              <p class="payslip-section-label">Deductions</p>
               <label>SSS Deduction</label>
-              <input type="number" id="sss" value="250" required />
+              <input type="number" id="sss" min="0" step="0.01" required />
 
               <label>PhilHealth Deduction</label>
-              <input type="number" id="philhealth" value="200" required />
+              <input type="number" id="philhealth" min="0" step="0.01" required />
 
               <label>Pag-IBIG Deduction</label>
-              <input type="number" id="pagibig" value="100" required />
+              <input type="number" id="pagibig" min="0" step="0.01" required />
+
+              <div class="other-deductions">
+                <div class="table-head">
+                  <label style="margin:0;">Other Deductions</label>
+                  <button type="button" class="ghost small-btn" onclick="addOtherDeductionRow()">+ Add</button>
+                </div>
+                <div id="otherDeductionsList"></div>
+              </div>
             </div>
 
             <div class="live-preview" id="livePreview">
               <div class="lp-row"><span>Gross Pay</span><strong id="lpGross">&#8369;0.00</strong></div>
               <div class="lp-row"><span>Total Deductions</span><strong id="lpDeductions">&#8369;0.00</strong></div>
               <div class="lp-net"><span>Net Pay</span><strong id="lpNet">&#8369;0.00</strong></div>
+              <p class="net-warning" id="netWarning" style="display:none;">Deductions exceed earnings — net pay will be negative.</p>
             </div>
 
             <button type="submit" class="primary">Generate Payslip</button>
@@ -273,23 +347,49 @@
         <div class="panel">
           <div class="table-head">
             <h2>Payroll History</h2>
-            <div class="table-controls">
-              <div class="search-field">
-                <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
-                <input type="text" id="searchHistory" placeholder="Search by employee..." onkeyup="renderHistory()" />
-              </div>
-              <button class="danger" onclick="clearHistory()">
-                <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7m2 0-.8 12.1a2 2 0 0 1-2 1.9H9.8a2 2 0 0 1-2-1.9L7 7"/></svg>
-                Clear History
-              </button>
-            </div>
+            <button class="danger" onclick="clearHistory()">
+              <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7m2 0-.8 12.1a2 2 0 0 1-2 1.9H9.8a2 2 0 0 1-2-1.9L7 7"/></svg>
+              Clear History
+            </button>
           </div>
+
+          <div class="filter-bar">
+            <div class="search-field">
+              <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+              <input type="text" id="searchHistory" placeholder="Search by employee or ID..." onkeyup="renderHistory()" />
+            </div>
+            <div>
+              <label class="filter-label">From</label>
+              <input type="date" id="historyDateFrom" onchange="renderHistory()" />
+            </div>
+            <div>
+              <label class="filter-label">To</label>
+              <input type="date" id="historyDateTo" onchange="renderHistory()" />
+            </div>
+            <select id="historyDeptFilter" onchange="renderHistory()">
+              <option value="">All departments</option>
+              <option>Admin</option>
+              <option>Sales</option>
+              <option>Operations</option>
+              <option>IT</option>
+              <option>Finance</option>
+            </select>
+            <select id="historyStatusFilter" onchange="renderHistory()">
+              <option value="">All statuses</option>
+              <option>Finalized</option>
+              <option>Paid</option>
+              <option>Cancelled</option>
+            </select>
+          </div>
+
           <div class="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>Date</th>
+                  <th>Period</th>
+                  <th>Pay Date</th>
                   <th>Employee</th>
+                  <th>Dept.</th>
                   <th>Gross Pay</th>
                   <th>Deductions</th>
                   <th>Net Pay</th>
@@ -299,6 +399,109 @@
               </thead>
               <tbody id="historyTable"></tbody>
             </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="reports" class="page">
+        <div class="panel">
+          <div class="table-head">
+            <h2>Payroll Summary</h2>
+          </div>
+          <div class="filter-bar">
+            <div>
+              <label class="filter-label">From</label>
+              <input type="date" id="reportDateFrom" onchange="renderReports()" />
+            </div>
+            <div>
+              <label class="filter-label">To</label>
+              <input type="date" id="reportDateTo" onchange="renderReports()" />
+            </div>
+            <p class="muted small report-hint">Reports use Pay Date and exclude cancelled payroll records.</p>
+          </div>
+          <div class="stats" id="reportSummaryCards"></div>
+        </div>
+
+        <div class="panel" style="margin-top:18px;">
+          <div class="table-head">
+            <h2>Department Payroll Report</h2>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Department</th>
+                  <th>Payroll Runs</th>
+                  <th>Gross Pay</th>
+                  <th>Deductions</th>
+                  <th>Net Pay</th>
+                </tr>
+              </thead>
+              <tbody id="deptReportTable"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="settings" class="page">
+        <div class="grid-two">
+          <form id="companySettingsForm" class="panel form-card">
+            <h2>Company Information</h2>
+            <p class="muted form-hint">Used on the payslip header and printed documents.</p>
+
+            <label>Company Name</label>
+            <input type="text" id="setCompanyName" placeholder="PayWise Payroll" required />
+
+            <label>Address</label>
+            <input type="text" id="setCompanyAddress" placeholder="Company address" />
+
+            <div class="form-row-2">
+              <div>
+                <label>Contact Number</label>
+                <input type="text" id="setCompanyContact" placeholder="Optional" />
+              </div>
+              <div>
+                <label>Email</label>
+                <input type="email" id="setCompanyEmail" placeholder="Optional" />
+              </div>
+            </div>
+
+            <label>TIN</label>
+            <input type="text" id="setCompanyTin" placeholder="Optional" />
+
+            <button type="submit" class="primary">Save Company Info</button>
+          </form>
+
+          <form id="deductionSettingsForm" class="panel form-card">
+            <h2>Deduction Settings</h2>
+            <p class="muted form-hint">Default deduction amounts pre-filled every time you run payroll. You can still edit them per employee.</p>
+
+            <label>Default SSS</label>
+            <input type="number" id="setSss" min="0" step="0.01" required />
+
+            <label>Default PhilHealth</label>
+            <input type="number" id="setPhilhealth" min="0" step="0.01" required />
+
+            <label>Default Pag-IBIG</label>
+            <input type="number" id="setPagibig" min="0" step="0.01" required />
+
+            <button type="submit" class="primary">Save Deduction Defaults</button>
+          </form>
+        </div>
+
+        <div class="panel" style="margin-top:18px;">
+          <h2>Backup &amp; Restore</h2>
+          <p class="muted form-hint">Since data is stored in your browser, download a backup regularly. Restoring will replace all current data.</p>
+          <div class="backup-actions">
+            <button type="button" class="primary" onclick="downloadBackup()">
+              <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+              Download Backup
+            </button>
+            <label class="ghost restore-btn">
+              <svg viewBox="0 0 24 24"><path d="M12 21V9m0 0 4 4m-4-4-4 4M4 7V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2"/></svg>
+              Restore from File
+              <input type="file" id="restoreFile" accept="application/json" onchange="restoreBackup(event)" hidden />
+            </label>
           </div>
         </div>
       </section>
