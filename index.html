@@ -488,6 +488,11 @@
             <label>Bonus / Allowance</label>
             <input type="number" id="bonus" min="0" step="0.01" placeholder="Example: 1000" value="0" required />
 
+            <label class="auto-toggle">
+              <input type="checkbox" id="autoCompute" onchange="toggleAutoCompute()" checked />
+              <span>Auto-compute SSS, PhilHealth, Pag-IBIG &amp; withholding tax</span>
+            </label>
+
             <div class="deduction-group">
               <p class="payslip-section-label">Deductions</p>
               <label>SSS Deduction</label>
@@ -498,6 +503,9 @@
 
               <label>Pag-IBIG Deduction</label>
               <input type="number" id="pagibig" min="0" step="0.01" required />
+
+              <label>Withholding Tax</label>
+              <input type="number" id="tax" min="0" step="0.01" value="0" required />
 
               <div class="other-deductions">
                 <div class="table-head">
@@ -511,6 +519,7 @@
             <div class="live-preview" id="livePreview">
               <div class="lp-row"><span>Gross Pay</span><strong id="lpGross">&#8369;0.00</strong></div>
               <div class="lp-row"><span>Total Deductions</span><strong id="lpDeductions">&#8369;0.00</strong></div>
+              <div class="lp-row"><span>Withholding Tax</span><strong id="lpTax">&#8369;0.00</strong></div>
               <div class="lp-net"><span>Net Pay</span><strong id="lpNet">&#8369;0.00</strong></div>
               <p class="net-warning" id="netWarning" style="display:none;">Deductions exceed earnings — net pay will be negative.</p>
             </div>
@@ -638,6 +647,55 @@
                 </tr>
               </thead>
               <tbody id="deptReportTable"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-top:18px;">
+          <div class="table-head">
+            <h2>13th Month Pay</h2>
+          </div>
+          <div class="filter-bar">
+            <div>
+              <label class="filter-label">Employee</label>
+              <select id="thirteenthEmployee" onchange="calculateThirteenthMonth()"></select>
+            </div>
+            <div>
+              <label class="filter-label">Year</label>
+              <input type="number" id="thirteenthYear" min="2000" max="2100" onchange="calculateThirteenthMonth()" />
+            </div>
+            <button type="button" class="ghost small-btn" style="margin-bottom:2px;" onclick="calculateThirteenthMonth()">Calculate</button>
+          </div>
+          <div id="thirteenthResult">
+            <p class="muted">Select an employee and year, then click Calculate to estimate 13th month pay.</p>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-top:18px;">
+          <div class="table-head">
+            <h2>Withholding Tax Summary</h2>
+            <button type="button" class="ghost small-btn" onclick="exportTaxSummaryCSV()">Export CSV</button>
+          </div>
+          <div class="filter-bar">
+            <div>
+              <label class="filter-label">Year</label>
+              <input type="number" id="taxSummaryYear" min="2000" max="2100" onchange="renderTaxSummary()" />
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Employee ID</th>
+                  <th>Employee</th>
+                  <th>Total Gross</th>
+                  <th>Total SSS</th>
+                  <th>Total PhilHealth</th>
+                  <th>Total Pag-IBIG</th>
+                  <th>Total Withholding Tax</th>
+                </tr>
+              </thead>
+              <tbody id="taxSummaryTable"></tbody>
             </table>
           </div>
         </div>

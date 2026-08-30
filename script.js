@@ -389,7 +389,9 @@ function computeEarnings(emp, inputs) {
 }
 
 function toggleAutoCompute() {
-  const auto = document.getElementById("autoCompute").checked;
+  const autoEl = document.getElementById("autoCompute");
+  if (!autoEl) return;
+  const auto = autoEl.checked;
   ["sss", "philhealth", "pagibig", "tax"].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.readOnly = auto;

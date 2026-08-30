@@ -1171,7 +1171,8 @@ tbody tr:hover {
   min-width: 150px;
 }
 
-.filter-bar input[type="date"] {
+.filter-bar input[type="date"],
+.filter-bar input[type="number"] {
   margin-top: 0;
   width: auto;
 }
