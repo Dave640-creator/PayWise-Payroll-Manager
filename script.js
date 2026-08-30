@@ -65,6 +65,7 @@ function migrateData() {
     if (!rec.periodEnd) { rec.periodEnd = ""; changed = true; }
     if (!rec.payDate) { rec.payDate = ""; changed = true; }
     if (!rec.otherDeductions) { rec.otherDeductions = []; changed = true; }
+    if (rec.tax === undefined) { rec.tax = 0; changed = true; }
     if (rec.otherDeductionsTotal === undefined) { rec.otherDeductionsTotal = 0; changed = true; }
     if (!rec.empCode) { rec.empCode = ""; changed = true; }
   });
@@ -141,7 +142,7 @@ function showSection(sectionId) {
   if (titleEl) titleEl.textContent = activeBtn.dataset.title || "";
   if (subtitleEl) subtitleEl.textContent = activeBtn.dataset.subtitle || "";
 
-  if (sectionId === "reports") { renderReports(); renderAuditTrail(); }
+  if (sectionId === "reports") { renderReports(); renderAuditTrail(); populateThirteenthEmployeeDropdown(); renderTaxSummary(); }
   if (sectionId === "settings") { loadSettingsIntoForm(); renderUsersTable(); }
   if (sectionId === "attendance") { renderAttendanceTable(); renderLeaveRequests(); }
   if (sectionId === "myPayslips") renderMyPayslips();
@@ -349,16 +350,85 @@ function readOtherDeductions() {
 
 /* ---------- Payroll calculation (shared by live preview + submit) ---------- */
 
-function calculatePayroll(emp, inputs) {
+/* ---------- Statutory government contribution formulas (2026 reference rates) ---------- */
+
+function computeSSS(monthlyCompensation) {
+  const msc = Math.min(Math.max(Math.round(monthlyCompensation / 500) * 500, 5000), 35000);
+  return Math.round(msc * 0.05);
+}
+
+function computePhilHealth(basicSalary) {
+  const base = Math.min(Math.max(basicSalary, 10000), 100000);
+  return Math.round((base * 0.05) / 2);
+}
+
+function computePagibig(monthlyCompensation) {
+  const base = Math.min(monthlyCompensation, 10000);
+  return Math.round(base * 0.02);
+}
+
+function computeWithholdingTax(taxableIncome) {
+  if (taxableIncome <= 20833) return 0;
+  const brackets = [
+    { max: 33333, base: 0, rate: 0.15, over: 20833 },
+    { max: 66667, base: 1875, rate: 0.20, over: 33333 },
+    { max: 166667, base: 8541.8, rate: 0.25, over: 66667 },
+    { max: 666667, base: 33541.8, rate: 0.30, over: 166667 },
+    { max: Infinity, base: 183541.8, rate: 0.35, over: 666667 }
+  ];
+  const b = brackets.find(row => taxableIncome <= row.max);
+  return Math.round(b.base + (taxableIncome - b.over) * b.rate);
+}
+
+function computeEarnings(emp, inputs) {
   const basicPay = emp.rate * inputs.daysWorked;
   const hourlyRate = emp.rate / 8;
   const overtimePay = inputs.overtimeHours * hourlyRate * 1.25;
   const grossPay = basicPay + overtimePay + inputs.bonus;
-  const otherTotal = inputs.otherDeductions.reduce((sum, item) => sum + item.amount, 0);
-  const deductions = inputs.sss + inputs.philhealth + inputs.pagibig + otherTotal;
-  const netPay = grossPay - deductions;
+  return { basicPay, overtimePay, grossPay };
+}
 
-  return { basicPay, overtimePay, grossPay, deductions, otherTotal, netPay };
+function toggleAutoCompute() {
+  const auto = document.getElementById("autoCompute").checked;
+  ["sss", "philhealth", "pagibig", "tax"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.readOnly = auto;
+  });
+  if (auto) autoComputeGovContributions();
+}
+
+function autoComputeGovContributions() {
+  const autoEl = document.getElementById("autoCompute");
+  if (!autoEl || !autoEl.checked) return;
+
+  const empId = Number(document.getElementById("payEmployee").value);
+  const emp = employees.find(employee => employee.id === empId);
+  if (!emp) return;
+
+  const daysWorked = Number(document.getElementById("daysWorked").value) || 0;
+  const overtimeHours = Number(document.getElementById("overtimeHours").value) || 0;
+  const bonus = Number(document.getElementById("bonus").value) || 0;
+
+  const earnings = computeEarnings(emp, { daysWorked, overtimeHours, bonus });
+  const sss = computeSSS(earnings.grossPay);
+  const philhealth = computePhilHealth(earnings.basicPay);
+  const pagibig = computePagibig(earnings.grossPay);
+  const taxableIncome = earnings.grossPay - sss - philhealth - pagibig;
+  const tax = computeWithholdingTax(taxableIncome);
+
+  document.getElementById("sss").value = sss;
+  document.getElementById("philhealth").value = philhealth;
+  document.getElementById("pagibig").value = pagibig;
+  document.getElementById("tax").value = tax;
+}
+
+function calculatePayroll(emp, inputs) {
+  const earnings = computeEarnings(emp, inputs);
+  const otherTotal = inputs.otherDeductions.reduce((sum, item) => sum + item.amount, 0);
+  const deductions = inputs.sss + inputs.philhealth + inputs.pagibig + inputs.tax + otherTotal;
+  const netPay = earnings.grossPay - deductions;
+
+  return { ...earnings, deductions, otherTotal, netPay };
 }
 
 function readPayrollInputs() {
@@ -369,16 +439,20 @@ function readPayrollInputs() {
     sss: Number(document.getElementById("sss").value) || 0,
     philhealth: Number(document.getElementById("philhealth").value) || 0,
     pagibig: Number(document.getElementById("pagibig").value) || 0,
+    tax: Number(document.getElementById("tax").value) || 0,
     otherDeductions: readOtherDeductions()
   };
 }
 
 function updateLivePreview() {
+  autoComputeGovContributions();
+
   const empId = Number(document.getElementById("payEmployee").value);
   const emp = employees.find(employee => employee.id === empId);
 
   const lpGross = document.getElementById("lpGross");
   const lpDeductions = document.getElementById("lpDeductions");
+  const lpTax = document.getElementById("lpTax");
   const lpNet = document.getElementById("lpNet");
   const netWarning = document.getElementById("netWarning");
   if (!lpGross || !lpDeductions || !lpNet) return;
@@ -386,6 +460,7 @@ function updateLivePreview() {
   if (!emp) {
     lpGross.textContent = "\u20b10.00";
     lpDeductions.textContent = "\u20b10.00";
+    if (lpTax) lpTax.textContent = "\u20b10.00";
     lpNet.textContent = "\u20b10.00";
     if (netWarning) netWarning.style.display = "none";
     return;
@@ -396,12 +471,13 @@ function updateLivePreview() {
 
   lpGross.textContent = "\u20b1" + money(result.grossPay);
   lpDeductions.textContent = "\u20b1" + money(result.deductions);
+  if (lpTax) lpTax.textContent = "\u20b1" + money(inputs.tax);
   lpNet.textContent = "\u20b1" + money(result.netPay);
 
   if (netWarning) netWarning.style.display = result.netPay < 0 ? "block" : "none";
 }
 
-["payEmployee", "daysWorked", "overtimeHours", "bonus", "sss", "philhealth", "pagibig"].forEach(id => {
+["payEmployee", "daysWorked", "overtimeHours", "bonus", "sss", "philhealth", "pagibig", "tax"].forEach(id => {
   const el = document.getElementById(id);
   if (el) el.addEventListener("input", updateLivePreview);
 });
@@ -474,6 +550,7 @@ payrollForm.addEventListener("submit", function(e) {
     sss: inputs.sss,
     philhealth: inputs.philhealth,
     pagibig: inputs.pagibig,
+    tax: inputs.tax,
     otherDeductions: inputs.otherDeductions,
     otherDeductionsTotal: result.otherTotal,
     deductions: result.deductions,
@@ -545,6 +622,7 @@ function renderPayslip(data, targetId) {
       <div class="payslip-line deduction"><span>SSS</span><strong>-&#8369;${money(data.sss)}</strong></div>
       <div class="payslip-line deduction"><span>PhilHealth</span><strong>-&#8369;${money(data.philhealth)}</strong></div>
       <div class="payslip-line deduction"><span>Pag-IBIG</span><strong>-&#8369;${money(data.pagibig)}</strong></div>
+      <div class="payslip-line deduction"><span>Withholding Tax</span><strong>-&#8369;${money(data.tax || 0)}</strong></div>
       ${otherLines}
       <div class="payslip-line total deduction"><span>Total Deductions</span><strong>-&#8369;${money(data.deductions)}</strong></div>
 
@@ -1470,6 +1548,109 @@ window.addEventListener("afterprint", () => {
   document.body.classList.remove("print-reports-mode");
 });
 
+/* ---------- 13th Month Pay & Withholding Tax Summary ---------- */
+
+function populateThirteenthEmployeeDropdown() {
+  const select = document.getElementById("thirteenthEmployee");
+  if (!select) return;
+  const current = select.value;
+  select.innerHTML = employees.map(emp => `<option value="${emp.empCode}">${emp.empCode || ""} - ${emp.name}</option>`).join("");
+  if (current) select.value = current;
+
+  const yearEl = document.getElementById("thirteenthYear");
+  if (yearEl && !yearEl.value) yearEl.value = new Date().getFullYear();
+  const taxYearEl = document.getElementById("taxSummaryYear");
+  if (taxYearEl && !taxYearEl.value) taxYearEl.value = new Date().getFullYear();
+}
+
+function calculateThirteenthMonth() {
+  const empCode = document.getElementById("thirteenthEmployee").value;
+  const year = Number(document.getElementById("thirteenthYear").value);
+  const resultEl = document.getElementById("thirteenthResult");
+  if (!empCode || !year) {
+    resultEl.innerHTML = `<p class="muted">Select an employee and year.</p>`;
+    return;
+  }
+
+  const records = payrollHistory.filter(rec =>
+    rec.empCode === empCode &&
+    rec.status !== "Cancelled" &&
+    rec.payDate && new Date(rec.payDate).getFullYear() === year
+  );
+
+  const totalBasic = records.reduce((sum, rec) => sum + rec.basicPay, 0);
+  const thirteenth = totalBasic / 12;
+  const emp = employees.find(e => e.empCode === empCode);
+
+  resultEl.innerHTML = `
+    <p class="muted">Total basic pay for ${year} (${records.length} payroll run${records.length === 1 ? "" : "s"}): <strong>&#8369;${money(totalBasic)}</strong></p>
+    <p style="margin-top:6px;">${emp ? emp.name : empCode} &mdash; 13th Month Pay: <span class="th-amount">&#8369;${money(thirteenth)}</span></p>
+    <p class="muted small" style="margin-top:6px;">13th month pay up to &#8369;90,000/year is non-taxable. Any excess should be added to taxable compensation.</p>
+  `;
+}
+
+function getTaxSummaryData(year) {
+  const filtered = payrollHistory.filter(rec =>
+    rec.status !== "Cancelled" &&
+    rec.payDate && new Date(rec.payDate).getFullYear() === year
+  );
+
+  const map = {};
+  filtered.forEach(rec => {
+    const key = rec.empCode || rec.employee;
+    if (!map[key]) {
+      map[key] = { empCode: rec.empCode, employee: rec.employee, gross: 0, sss: 0, philhealth: 0, pagibig: 0, tax: 0 };
+    }
+    map[key].gross += rec.grossPay;
+    map[key].sss += rec.sss;
+    map[key].philhealth += rec.philhealth;
+    map[key].pagibig += rec.pagibig;
+    map[key].tax += rec.tax || 0;
+  });
+
+  return map;
+}
+
+function renderTaxSummary() {
+  const table = document.getElementById("taxSummaryTable");
+  if (!table) return;
+  const year = Number(document.getElementById("taxSummaryYear").value) || new Date().getFullYear();
+  const map = getTaxSummaryData(year);
+  const keys = Object.keys(map);
+
+  if (keys.length === 0) {
+    table.innerHTML = `<tr><td colspan="7" class="empty-row">No payroll data for ${year}.</td></tr>`;
+    return;
+  }
+
+  table.innerHTML = keys.map(key => {
+    const row = map[key];
+    return `
+      <tr>
+        <td>${row.empCode || "-"}</td>
+        <td>${row.employee}</td>
+        <td>&#8369;${money(row.gross)}</td>
+        <td>&#8369;${money(row.sss)}</td>
+        <td>&#8369;${money(row.philhealth)}</td>
+        <td>&#8369;${money(row.pagibig)}</td>
+        <td><strong>&#8369;${money(row.tax)}</strong></td>
+      </tr>
+    `;
+  }).join("");
+}
+
+function exportTaxSummaryCSV() {
+  const year = Number(document.getElementById("taxSummaryYear").value) || new Date().getFullYear();
+  const map = getTaxSummaryData(year);
+  const rows = Object.keys(map).map(key => {
+    const row = map[key];
+    return [row.empCode, row.employee, row.gross.toFixed(2), row.sss.toFixed(2), row.philhealth.toFixed(2), row.pagibig.toFixed(2), row.tax.toFixed(2)];
+  });
+  const headers = ["Employee ID", "Employee", "Total Gross", "Total SSS", "Total PhilHealth", "Total Pag-IBIG", "Total Withholding Tax"];
+  downloadCSV(`withholding-tax-summary-${year}.csv`, headers, rows);
+  addAuditLog("Exported withholding tax summary", `Year ${year}, ${rows.length} employee(s)`);
+}
+
 /* ---------- Init ---------- */
 
 migrateData();
@@ -1481,6 +1662,7 @@ const payDateEl = document.getElementById("payDate");
 if (payDateEl) payDateEl.value = today;
 
 addOtherDeductionRow();
+toggleAutoCompute();
 
 setInterval(updateToday, 1000);
 updateToday();
