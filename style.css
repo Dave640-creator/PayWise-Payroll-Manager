@@ -1251,3 +1251,226 @@ tbody tr:hover {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------- Attendance / Leave tabs ---------- */
+
+.tab-bar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tab-btn {
+  border: none;
+  background: transparent;
+  padding: 10px 16px;
+  font-weight: 700;
+  font-size: 13.5px;
+  color: var(--muted);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+
+.tab-btn.active {
+  color: var(--ink);
+  border-bottom-color: var(--gold);
+}
+
+.tab-panel {
+  display: none;
+}
+
+.tab-panel.active-tab {
+  display: block;
+  animation: fadeIn 0.2s ease;
+}
+
+/* ---------- Audit trail ---------- */
+
+.audit-wrap {
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+#auditTable td:first-child {
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.status-badge[data-status="Pending"] { background: var(--gold-soft); color: var(--gold); }
+.status-badge[data-status="Approved"] { background: var(--success-soft); color: var(--success); }
+.status-badge[data-status="Rejected"] { background: var(--danger-soft); color: var(--danger); }
+
+.payslip-no {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* ---------- Login screen ---------- */
+
+.app-root.hidden {
+  display: none;
+}
+
+.login-screen {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(180deg, var(--ink), var(--ink-2));
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(255,255,255,.06) 1px, transparent 0);
+  background-size: 22px 22px;
+  padding: 20px;
+}
+
+.login-screen.hidden {
+  display: none;
+}
+
+.login-card {
+  width: 100%;
+  max-width: 360px;
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  padding: 32px 30px;
+  box-shadow: 0 20px 50px rgba(0,0,0,.35);
+  text-align: center;
+}
+
+.login-logo {
+  margin: 0 auto 14px;
+}
+
+.login-card h1 {
+  margin: 0;
+  font-size: 20px;
+  color: var(--ink);
+}
+
+.login-card .muted {
+  margin-top: 4px;
+}
+
+.login-card form {
+  text-align: left;
+  margin-top: 18px;
+}
+
+.login-card label {
+  display: block;
+  margin-top: 12px;
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.login-submit {
+  width: 100%;
+}
+
+.login-error {
+  color: var(--danger);
+  font-size: 12.5px;
+  margin: 10px 0 0;
+  font-weight: 600;
+}
+
+.login-hint {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px dashed var(--border);
+  text-align: left;
+}
+
+.login-hint p {
+  margin: 2px 0;
+}
+
+/* ---------- Logout / user card ---------- */
+
+.admin-card {
+  padding-right: 10px;
+}
+
+.logout-btn {
+  border: none;
+  background: var(--bg);
+  color: var(--muted);
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  margin-left: 4px;
+}
+
+.logout-btn svg {
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.logout-btn:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* ---------- Nav hidden for role ---------- */
+
+.nav.role-hidden {
+  display: none;
+}
+
+/* ---------- My profile panel ---------- */
+
+.profile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.profile-grid div span {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 3px;
+}
+
+.profile-grid div strong {
+  font-size: 14px;
+  color: var(--text);
+}
+
+/* ---------- Print reports mode ---------- */
+
+@media print {
+  body.print-reports-mode * {
+    visibility: hidden;
+  }
+
+  body.print-reports-mode #reports,
+  body.print-reports-mode #reports * {
+    visibility: visible;
+  }
+
+  body.print-reports-mode #reports {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+  }
+
+  body.print-reports-mode .table-head button {
+    display: none;
+  }
+}

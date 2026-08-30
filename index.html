@@ -10,6 +10,29 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+  <div id="loginScreen" class="login-screen">
+    <div class="login-card">
+      <div class="logo login-logo">PW</div>
+      <h1>PayWise Payroll</h1>
+      <p class="muted">Sign in to continue</p>
+      <form id="loginForm">
+        <label>Username</label>
+        <input type="text" id="loginUsername" required autocomplete="username" />
+        <label>Password</label>
+        <input type="password" id="loginPassword" required autocomplete="current-password" />
+        <p class="login-error" id="loginError" style="display:none;"></p>
+        <button type="submit" class="primary login-submit">Sign In</button>
+      </form>
+      <div class="login-hint">
+        <p class="muted small">Demo accounts</p>
+        <p class="muted small"><strong>admin</strong> / admin123 &mdash; Admin</p>
+        <p class="muted small"><strong>officer</strong> / officer123 &mdash; Payroll Officer</p>
+        <p class="muted small"><strong>employee</strong> / employee123 &mdash; Employee</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="appRoot" class="app-root hidden">
   <button id="menuToggle" class="menu-toggle" type="button" aria-label="Toggle navigation">
     <svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
   </button>
@@ -34,6 +57,10 @@
           <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2.5 20c0-3.6 2.9-6.2 6.5-6.2s6.5 2.6 6.5 6.2"/><circle cx="18" cy="8" r="2.6"/><path d="M15.6 13.9c2.9.3 5.4 2.7 5.4 6.1"/></svg>
           <span>Employees</span>
         </button>
+        <button class="nav" data-section="attendance" data-title="Attendance" data-subtitle="Attendance records and leave requests">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/><path d="m9 15-2 2 2 2"/></svg>
+          <span>Attendance</span>
+        </button>
         <button class="nav" data-section="payroll" data-title="Run Payroll" data-subtitle="Compute pay and generate payslips">
           <svg viewBox="0 0 24 24"><rect x="4" y="2.5" width="16" height="19" rx="2.5"/><path d="M8 7h8M8 11h3M13.5 11h2.5M8 15h3M13.5 15h2.5M8 18.5h3"/></svg>
           <span>Run Payroll</span>
@@ -49,6 +76,10 @@
         <button class="nav" data-section="settings" data-title="Settings" data-subtitle="Company info, deductions, backup">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           <span>Settings</span>
+        </button>
+        <button class="nav" data-section="myPayslips" data-title="My Payslips" data-subtitle="Your profile and payroll history">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>
+          <span>My Payslips</span>
         </button>
       </nav>
 
@@ -69,11 +100,14 @@
         <div class="topbar-right">
           <div class="date-pill" id="today"></div>
           <div class="admin-card">
-            <div class="avatar">A</div>
+            <div class="avatar" id="userAvatar">A</div>
             <div>
-              <strong>HR Payroll Officer</strong>
-              <span>Administrator</span>
+              <strong id="currentUserName">HR Payroll Officer</strong>
+              <span id="currentUserRole">Administrator</span>
             </div>
+            <button type="button" class="logout-btn" onclick="logout()" title="Sign out">
+              <svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
+            </button>
           </div>
         </div>
       </header>
@@ -259,6 +293,163 @@
         </div>
       </section>
 
+      <section id="attendance" class="page">
+        <div class="tab-bar">
+          <button type="button" class="tab-btn active" data-tab="attendanceRecords" onclick="switchAttendanceTab('attendanceRecords')">Attendance Records</button>
+          <button type="button" class="tab-btn" data-tab="leaveRequests" onclick="switchAttendanceTab('leaveRequests')">Leave Requests</button>
+        </div>
+
+        <div id="attendanceRecords" class="tab-panel active-tab">
+          <div class="grid-two">
+            <form id="attendanceForm" class="panel form-card">
+              <h2>Log Attendance Summary</h2>
+              <p class="muted form-hint">Record attendance totals for an employee's pay period. Use it to auto-fill Run Payroll.</p>
+
+              <label>Employee</label>
+              <select id="attEmployee" required></select>
+
+              <div class="form-row-2">
+                <div>
+                  <label>Period Start</label>
+                  <input type="date" id="attPeriodStart" required />
+                </div>
+                <div>
+                  <label>Period End</label>
+                  <input type="date" id="attPeriodEnd" required />
+                </div>
+              </div>
+
+              <div class="form-row-2">
+                <div>
+                  <label>Days Present</label>
+                  <input type="number" id="attDaysPresent" min="0" max="31" step="0.5" placeholder="Example: 14" required />
+                </div>
+                <div>
+                  <label>Days Absent</label>
+                  <input type="number" id="attDaysAbsent" min="0" max="31" step="0.5" value="0" required />
+                </div>
+              </div>
+
+              <div class="form-row-3">
+                <div>
+                  <label>Late Hours</label>
+                  <input type="number" id="attLateHours" min="0" step="0.5" value="0" />
+                </div>
+                <div>
+                  <label>Undertime Hours</label>
+                  <input type="number" id="attUndertimeHours" min="0" step="0.5" value="0" />
+                </div>
+                <div>
+                  <label>Overtime Hours</label>
+                  <input type="number" id="attOvertimeHours" min="0" step="0.5" value="0" />
+                </div>
+              </div>
+
+              <div class="form-row-2">
+                <label style="grid-column: 1 / -1; margin-bottom: -4px;">Leave Days (from approved leaves)</label>
+                <div>
+                  <input type="number" id="attLeaveDays" min="0" step="0.5" value="0" />
+                </div>
+                <div>
+                  <button type="button" class="ghost small-btn" style="margin-top:6px;width:100%;" onclick="loadApprovedLeaveDays()">Load Approved Leave</button>
+                </div>
+              </div>
+
+              <label>Remarks</label>
+              <input type="text" id="attRemarks" placeholder="Optional" />
+
+              <div class="form-actions">
+                <button type="submit" class="primary">Save Attendance</button>
+                <button type="button" class="ghost" onclick="resetAttendanceForm()">Clear</button>
+              </div>
+            </form>
+
+            <div class="panel">
+              <div class="table-head">
+                <h2>Attendance Records</h2>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Employee</th>
+                      <th>Period</th>
+                      <th>Present</th>
+                      <th>Absent</th>
+                      <th>Late/UT/OT (hrs)</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="attendanceTable"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="leaveRequests" class="tab-panel">
+          <div class="grid-two">
+            <form id="leaveForm" class="panel form-card">
+              <h2>File Leave Request</h2>
+              <p class="muted form-hint">Submit a leave request. Approved leaves can be pulled into attendance records.</p>
+
+              <label>Employee</label>
+              <select id="leaveEmployee" required></select>
+
+              <label>Leave Type</label>
+              <select id="leaveType" required>
+                <option value="Vacation Leave">Vacation Leave</option>
+                <option value="Sick Leave">Sick Leave</option>
+                <option value="Emergency Leave">Emergency Leave</option>
+              </select>
+
+              <div class="form-row-2">
+                <div>
+                  <label>Start Date</label>
+                  <input type="date" id="leaveStart" required />
+                </div>
+                <div>
+                  <label>End Date</label>
+                  <input type="date" id="leaveEnd" required />
+                </div>
+              </div>
+
+              <label>Reason</label>
+              <input type="text" id="leaveReason" placeholder="Optional" />
+
+              <button type="submit" class="primary">Submit Request</button>
+            </form>
+
+            <div class="panel">
+              <div class="table-head">
+                <h2>Leave Requests</h2>
+                <select id="leaveStatusFilter" onchange="renderLeaveRequests()">
+                  <option value="">All statuses</option>
+                  <option>Pending</option>
+                  <option>Approved</option>
+                  <option>Rejected</option>
+                </select>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Employee</th>
+                      <th>Type</th>
+                      <th>Dates</th>
+                      <th>Days</th>
+                      <th>Status</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="leaveTable"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section id="payroll" class="page">
         <div class="grid-two">
           <form id="payrollForm" class="panel form-card">
@@ -285,7 +476,10 @@
             <select id="payEmployee" required></select>
             <p class="muted small" id="noActiveEmpHint" style="display:none;">No active employees available. Set an employee's status to Active first.</p>
 
-            <label>Days Worked</label>
+            <div class="table-head" style="margin-top:12px;">
+              <label style="margin:0;">Days Worked</label>
+              <button type="button" class="ghost small-btn" onclick="loadFromAttendance()">Load from Attendance</button>
+            </div>
             <input type="number" id="daysWorked" min="0" max="31" step="0.5" placeholder="Example: 15" required />
 
             <label>Overtime Hours</label>
@@ -347,10 +541,13 @@
         <div class="panel">
           <div class="table-head">
             <h2>Payroll History</h2>
-            <button class="danger" onclick="clearHistory()">
-              <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7m2 0-.8 12.1a2 2 0 0 1-2 1.9H9.8a2 2 0 0 1-2-1.9L7 7"/></svg>
-              Clear History
-            </button>
+            <div class="table-controls">
+              <button class="ghost small-btn" onclick="exportHistoryCSV()">Export CSV</button>
+              <button class="danger" onclick="clearHistory()">
+                <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7m2 0-.8 12.1a2 2 0 0 1-2 1.9H9.8a2 2 0 0 1-2-1.9L7 7"/></svg>
+                Clear History
+              </button>
+            </div>
           </div>
 
           <div class="filter-bar">
@@ -386,6 +583,7 @@
             <table>
               <thead>
                 <tr>
+                  <th>Payslip No.</th>
                   <th>Period</th>
                   <th>Pay Date</th>
                   <th>Employee</th>
@@ -407,6 +605,7 @@
         <div class="panel">
           <div class="table-head">
             <h2>Payroll Summary</h2>
+            <button class="ghost small-btn" onclick="printReports()">Print Report</button>
           </div>
           <div class="filter-bar">
             <div>
@@ -425,6 +624,7 @@
         <div class="panel" style="margin-top:18px;">
           <div class="table-head">
             <h2>Department Payroll Report</h2>
+            <button class="ghost small-btn" onclick="exportDeptReportCSV()">Export CSV</button>
           </div>
           <div class="table-wrap">
             <table>
@@ -438,6 +638,25 @@
                 </tr>
               </thead>
               <tbody id="deptReportTable"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-top:18px;">
+          <div class="table-head">
+            <h2>Audit Trail</h2>
+            <span class="muted small">Most recent activity first &middot; last 300 entries kept</span>
+          </div>
+          <div class="table-wrap audit-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Timestamp</th>
+                  <th>Action</th>
+                  <th>Details</th>
+                </tr>
+              </thead>
+              <tbody id="auditTable"></tbody>
             </table>
           </div>
         </div>
@@ -504,8 +723,98 @@
             </label>
           </div>
         </div>
+
+        <div class="panel" id="usersPanel" style="margin-top:18px;">
+          <div class="table-head">
+            <h2>Users &amp; Roles</h2>
+          </div>
+          <p class="muted form-hint">Passwords are stored in this browser only, in plain text, for demo purposes. This is not a secure authentication system &mdash; a real deployment needs a server-side login.</p>
+
+          <div class="grid-two">
+            <form id="userForm" class="form-card" style="padding:0;">
+              <label>Username</label>
+              <input type="text" id="newUsername" required />
+
+              <label>Password</label>
+              <input type="text" id="newPassword" required />
+
+              <label>Role</label>
+              <select id="newUserRole" onchange="toggleUserEmployeeLink()" required>
+                <option value="Admin">Admin</option>
+                <option value="Payroll Officer">Payroll Officer</option>
+                <option value="Employee">Employee</option>
+              </select>
+
+              <div id="userEmployeeLinkWrap" style="display:none;">
+                <label>Linked Employee</label>
+                <select id="newUserEmployee"></select>
+              </div>
+
+              <button type="submit" class="primary" style="margin-top:14px;">Add User</button>
+            </form>
+
+            <div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Username</th>
+                      <th>Role</th>
+                      <th>Linked Employee</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="usersTable"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="myPayslips" class="page">
+        <div class="panel" id="myProfilePanel"></div>
+
+        <div class="panel" style="margin-top:18px;">
+          <div class="table-head">
+            <h2>My Payroll History</h2>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Payslip No.</th>
+                  <th>Period</th>
+                  <th>Pay Date</th>
+                  <th>Net Pay</th>
+                  <th>Status</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="myPayslipsTable"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel payslip" style="margin-top:18px;">
+          <div class="table-head">
+            <h2>Payslip Preview</h2>
+            <button class="print" onclick="printPayslip()">
+              <svg viewBox="0 0 24 24"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2M6 14h12v7H6z"/></svg>
+              Print Payslip
+            </button>
+          </div>
+          <div id="myPayslipOutput" class="receipt-box">
+            <div class="empty-state">
+              <svg viewBox="0 0 24 24"><rect x="4" y="2.5" width="16" height="19" rx="2.5"/><path d="M8 7h8M8 11h8M8 15h5"/></svg>
+              <p class="muted">Select a payslip from your history to view it here.</p>
+            </div>
+          </div>
+        </div>
       </section>
     </main>
+  </div>
+
   </div>
 
   <script src="script.js"></script>

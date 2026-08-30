@@ -23,7 +23,26 @@ let deductionDefaults = JSON.parse(localStorage.getItem("deductionDefaults")) ||
 };
 
 let empCodeCounter = Number(localStorage.getItem("empCodeCounter")) || 0;
+let payslipCounter = Number(localStorage.getItem("payslipCounter")) || 0;
 let otherDeductionRowCount = 0;
+
+let attendanceRecords = JSON.parse(localStorage.getItem("attendanceRecords")) || [];
+let leaveRequests = JSON.parse(localStorage.getItem("leaveRequests")) || [];
+let auditLog = JSON.parse(localStorage.getItem("auditLog")) || [];
+
+let users = JSON.parse(localStorage.getItem("users")) || [
+  { id: 1, username: "admin", password: "admin123", role: "Admin", employeeId: null },
+  { id: 2, username: "officer", password: "officer123", role: "Payroll Officer", employeeId: null },
+  { id: 3, username: "employee", password: "employee123", role: "Employee", employeeId: 1 }
+];
+
+let currentUser = null;
+
+const ROLE_PERMISSIONS = {
+  "Admin": ["dashboard", "employees", "attendance", "payroll", "history", "reports", "settings"],
+  "Payroll Officer": ["dashboard", "employees", "attendance", "payroll", "history", "reports"],
+  "Employee": ["myPayslips"]
+};
 
 /* ---------- Migration: fill in new fields on old data ---------- */
 
@@ -50,7 +69,38 @@ function migrateData() {
     if (!rec.empCode) { rec.empCode = ""; changed = true; }
   });
 
+  // Assign payslip numbers to old records that don't have one, oldest first
+  const needsPayslipNo = payrollHistory.filter(rec => !rec.payslipNo);
+  if (needsPayslipNo.length > 0) {
+    [...needsPayslipNo].reverse().forEach(rec => {
+      rec.payslipNo = generatePayslipNumber(rec.payDate || rec.date);
+    });
+    changed = true;
+  }
+
   if (changed) saveData();
+}
+
+function addAuditLog(action, details) {
+  const actor = currentUser ? currentUser.username : "system";
+  const fullDetails = (details ? details + " " : "") + "(by " + actor + ")";
+  auditLog.unshift({
+    id: Date.now() + Math.random(),
+    timestamp: new Date().toLocaleString(),
+    action: action,
+    details: fullDetails
+  });
+  if (auditLog.length > 300) auditLog = auditLog.slice(0, 300);
+  localStorage.setItem("auditLog", JSON.stringify(auditLog));
+  renderAuditTrail();
+}
+
+function generatePayslipNumber(dateStr) {
+  payslipCounter += 1;
+  const year = dateStr ? new Date(dateStr).getFullYear() : new Date().getFullYear();
+  const yearPart = isNaN(year) ? new Date().getFullYear() : year;
+  localStorage.setItem("payslipCounter", String(payslipCounter));
+  return "PS-" + yearPart + "-" + String(payslipCounter).padStart(5, "0");
 }
 
 const employeeForm = document.getElementById("employeeForm");
@@ -62,11 +112,23 @@ function saveData() {
   localStorage.setItem("companySettings", JSON.stringify(companySettings));
   localStorage.setItem("deductionDefaults", JSON.stringify(deductionDefaults));
   localStorage.setItem("empCodeCounter", String(empCodeCounter));
+  localStorage.setItem("payslipCounter", String(payslipCounter));
+  localStorage.setItem("attendanceRecords", JSON.stringify(attendanceRecords));
+  localStorage.setItem("leaveRequests", JSON.stringify(leaveRequests));
+  localStorage.setItem("auditLog", JSON.stringify(auditLog));
+  localStorage.setItem("users", JSON.stringify(users));
 }
 
 /* ---------- Navigation ---------- */
 
 function showSection(sectionId) {
+  if (currentUser) {
+    const allowed = ROLE_PERMISSIONS[currentUser.role] || [];
+    if (!allowed.includes(sectionId)) {
+      sectionId = allowed[0] || "dashboard";
+    }
+  }
+
   document.querySelectorAll(".page").forEach(page => page.classList.remove("active-page"));
   document.getElementById(sectionId).classList.add("active-page");
 
@@ -79,8 +141,10 @@ function showSection(sectionId) {
   if (titleEl) titleEl.textContent = activeBtn.dataset.title || "";
   if (subtitleEl) subtitleEl.textContent = activeBtn.dataset.subtitle || "";
 
-  if (sectionId === "reports") renderReports();
-  if (sectionId === "settings") loadSettingsIntoForm();
+  if (sectionId === "reports") { renderReports(); renderAuditTrail(); }
+  if (sectionId === "settings") { loadSettingsIntoForm(); renderUsersTable(); }
+  if (sectionId === "attendance") { renderAttendanceTable(); renderLeaveRequests(); }
+  if (sectionId === "myPayslips") renderMyPayslips();
 
   closeSidebar();
 }
@@ -154,6 +218,7 @@ function renderEmployees() {
   }
 
   renderPayrollEmployeeOptions();
+  refreshAttendanceLeaveDropdowns();
   updateDashboard();
 }
 
@@ -206,8 +271,10 @@ employeeForm.addEventListener("submit", function(e) {
 
   if (id) {
     employees = employees.map(emp => emp.id === Number(id) ? employee : emp);
+    addAuditLog("Employee updated", `${employee.empCode} - ${employee.name}`);
   } else {
     employees.push(employee);
+    addAuditLog("Employee added", `${employee.empCode} - ${employee.name}`);
   }
 
   saveData();
@@ -233,7 +300,9 @@ function editEmployee(id) {
 
 function deleteEmployee(id) {
   if (!confirm("Delete this employee?")) return;
+  const emp = employees.find(e => e.id === id);
   employees = employees.filter(emp => emp.id !== id);
+  if (emp) addAuditLog("Employee deleted", `${emp.empCode} - ${emp.name}`);
   saveData();
   renderEmployees();
 }
@@ -386,6 +455,7 @@ payrollForm.addEventListener("submit", function(e) {
 
   const record = {
     id: Date.now(),
+    payslipNo: generatePayslipNumber(payDate),
     date: new Date().toLocaleString(),
     periodStart,
     periodEnd,
@@ -412,10 +482,12 @@ payrollForm.addEventListener("submit", function(e) {
   };
 
   payrollHistory.unshift(record);
+  addAuditLog("Payroll generated", `${record.payslipNo} - ${record.employee} (Net: \u20b1${money(record.netPay)})`);
   saveData();
   renderPayslip(record);
   renderHistory();
   updateDashboard();
+  updateLivePreview();
 });
 
 function money(value) {
@@ -429,12 +501,13 @@ function formatDate(value) {
   return d.toLocaleDateString("en-PH", { year: "numeric", month: "short", day: "numeric" });
 }
 
-function renderPayslip(data) {
+function renderPayslip(data, targetId) {
+  targetId = targetId || "payslipOutput";
   const otherLines = (data.otherDeductions || []).map(item => `
     <div class="payslip-line deduction"><span>${item.label}</span><strong>-&#8369;${money(item.amount)}</strong></div>
   `).join("");
 
-  document.getElementById("payslipOutput").innerHTML = `
+  document.getElementById(targetId).innerHTML = `
     <div class="payslip-doc">
       <div class="payslip-doc-header">
         <div class="company">
@@ -448,6 +521,7 @@ function renderPayslip(data) {
           <div>Pay Period</div>
           <strong>${formatDate(data.periodStart)} - ${formatDate(data.periodEnd)}</strong>
           <div style="margin-top:4px;">Pay Date: ${formatDate(data.payDate)}</div>
+          <div class="payslip-no" style="margin-top:4px;">${data.payslipNo || ""}</div>
         </div>
       </div>
 
@@ -485,7 +559,9 @@ function setPayrollStatus(id, status) {
   const rec = payrollHistory.find(r => r.id === id);
   if (!rec) return;
   if (status === "Cancelled" && !confirm("Void this payroll record? It will be kept for audit purposes but marked as cancelled.")) return;
+  const prevStatus = rec.status;
   rec.status = status;
+  addAuditLog("Payroll status changed", `${rec.payslipNo || rec.id} - ${rec.employee}: ${prevStatus} \u2192 ${status}`);
   saveData();
   renderHistory();
   updateDashboard();
@@ -493,7 +569,9 @@ function setPayrollStatus(id, status) {
 
 function deletePayrollRecord(id) {
   if (!confirm("Permanently delete this cancelled payroll record?")) return;
+  const rec = payrollHistory.find(r => r.id === id);
   payrollHistory = payrollHistory.filter(r => r.id !== id);
+  if (rec) addAuditLog("Payroll record deleted", `${rec.payslipNo || rec.id} - ${rec.employee}`);
   saveData();
   renderHistory();
   updateDashboard();
@@ -501,29 +579,15 @@ function deletePayrollRecord(id) {
 
 function renderHistory() {
   const table = document.getElementById("historyTable");
-  const searchEl = document.getElementById("searchHistory");
-  const search = searchEl ? searchEl.value.toLowerCase() : "";
-  const dateFrom = document.getElementById("historyDateFrom") ? document.getElementById("historyDateFrom").value : "";
-  const dateTo = document.getElementById("historyDateTo") ? document.getElementById("historyDateTo").value : "";
-  const deptFilter = document.getElementById("historyDeptFilter") ? document.getElementById("historyDeptFilter").value : "";
-  const statusFilter = document.getElementById("historyStatusFilter") ? document.getElementById("historyStatusFilter").value : "";
-
-  const filtered = payrollHistory.filter(item => {
-    const matchesSearch = item.employee.toLowerCase().includes(search) || (item.empCode || "").toLowerCase().includes(search);
-    const matchesFrom = !dateFrom || (item.payDate && item.payDate >= dateFrom);
-    const matchesTo = !dateTo || (item.payDate && item.payDate <= dateTo);
-    const matchesDept = !deptFilter || item.department === deptFilter;
-    const matchesStatus = !statusFilter || item.status === statusFilter;
-    return matchesSearch && matchesFrom && matchesTo && matchesDept && matchesStatus;
-  });
+  const filtered = getFilteredHistory();
 
   if (payrollHistory.length === 0) {
-    table.innerHTML = `<tr><td colspan="9" class="empty-row">No payroll records yet. Run payroll to see history here.</td></tr>`;
+    table.innerHTML = `<tr><td colspan="10" class="empty-row">No payroll records yet. Run payroll to see history here.</td></tr>`;
     return;
   }
 
   if (filtered.length === 0) {
-    table.innerHTML = `<tr><td colspan="9" class="empty-row">No records match your filters.</td></tr>`;
+    table.innerHTML = `<tr><td colspan="10" class="empty-row">No records match your filters.</td></tr>`;
     return;
   }
 
@@ -540,6 +604,7 @@ function renderHistory() {
 
     return `
     <tr>
+      <td class="payslip-no">${item.payslipNo || "-"}</td>
       <td>${formatDate(item.periodStart)} - ${formatDate(item.periodEnd)}</td>
       <td>${formatDate(item.payDate)}</td>
       <td>${item.employee}</td>
@@ -705,6 +770,7 @@ document.getElementById("companySettingsForm").addEventListener("submit", functi
     email: document.getElementById("setCompanyEmail").value.trim(),
     tin: document.getElementById("setCompanyTin").value.trim()
   };
+  addAuditLog("Company settings updated", companySettings.name);
   saveData();
   alert("Company information saved.");
 });
@@ -721,6 +787,7 @@ document.getElementById("deductionSettingsForm").addEventListener("submit", func
   }
 
   deductionDefaults = { sss, philhealth, pagibig };
+  addAuditLog("Deduction defaults updated", `SSS: \u20b1${money(sss)}, PhilHealth: \u20b1${money(philhealth)}, Pag-IBIG: \u20b1${money(pagibig)}`);
   saveData();
   applyDeductionDefaultsToForm();
   alert("Deduction defaults saved. New payroll runs will use these amounts.");
@@ -744,8 +811,14 @@ function downloadBackup() {
     companySettings,
     deductionDefaults,
     empCodeCounter,
+    payslipCounter,
+    attendanceRecords,
+    leaveRequests,
+    auditLog,
     exportedAt: new Date().toISOString()
   };
+  addAuditLog("Backup downloaded", "");
+  saveData();
   const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -780,12 +853,20 @@ function restoreBackup(event) {
       companySettings = data.companySettings || companySettings;
       deductionDefaults = data.deductionDefaults || deductionDefaults;
       empCodeCounter = data.empCodeCounter || empCodeCounter;
+      payslipCounter = data.payslipCounter || payslipCounter;
+      attendanceRecords = Array.isArray(data.attendanceRecords) ? data.attendanceRecords : [];
+      leaveRequests = Array.isArray(data.leaveRequests) ? data.leaveRequests : [];
+      auditLog = Array.isArray(data.auditLog) ? data.auditLog : [];
       migrateData();
       saveData();
       renderEmployees();
       renderHistory();
+      renderAttendanceTable();
+      renderLeaveRequests();
+      renderAuditTrail();
       updateDashboard();
       loadSettingsIntoForm();
+      addAuditLog("Backup restored", file.name);
       alert("Backup restored successfully.");
     } catch (err) {
       alert("Could not read this backup file. Make sure it's a valid PayWise JSON export.");
@@ -794,6 +875,600 @@ function restoreBackup(event) {
   };
   reader.readAsText(file);
 }
+
+/* ---------- Attendance & Leave ---------- */
+
+function switchAttendanceTab(tab) {
+  document.querySelectorAll(".tab-btn").forEach(btn => btn.classList.toggle("active", btn.dataset.tab === tab));
+  document.querySelectorAll(".tab-panel").forEach(panel => panel.classList.toggle("active-tab", panel.id === tab));
+}
+
+function activeEmployeeOptionsHtml(selectedId) {
+  const activeEmployees = employees.filter(emp => emp.status === "Active");
+  return `<option value="">Select employee</option>` + activeEmployees.map(emp =>
+    `<option value="${emp.id}" ${String(emp.id) === String(selectedId) ? "selected" : ""}>${emp.empCode || ""} - ${emp.name}</option>`
+  ).join("");
+}
+
+function refreshAttendanceLeaveDropdowns() {
+  const attSelect = document.getElementById("attEmployee");
+  const leaveSelect = document.getElementById("leaveEmployee");
+  if (attSelect) { const cur = attSelect.value; attSelect.innerHTML = activeEmployeeOptionsHtml(cur); }
+  if (leaveSelect) { const cur = leaveSelect.value; leaveSelect.innerHTML = activeEmployeeOptionsHtml(cur); }
+}
+
+const attendanceForm = document.getElementById("attendanceForm");
+if (attendanceForm) {
+  attendanceForm.addEventListener("submit", function(e) {
+    e.preventDefault();
+
+    const empId = Number(document.getElementById("attEmployee").value);
+    const emp = employees.find(employee => employee.id === empId);
+    if (!emp) {
+      alert("Please select an employee.");
+      return;
+    }
+
+    const periodStart = document.getElementById("attPeriodStart").value;
+    const periodEnd = document.getElementById("attPeriodEnd").value;
+    if (!periodStart || !periodEnd) {
+      alert("Please set the attendance period.");
+      return;
+    }
+    if (new Date(periodEnd) < new Date(periodStart)) {
+      alert("Period End Date cannot be earlier than the Start Date.");
+      return;
+    }
+
+    const daysPresent = Number(document.getElementById("attDaysPresent").value) || 0;
+    const daysAbsent = Number(document.getElementById("attDaysAbsent").value) || 0;
+    const lateHours = Number(document.getElementById("attLateHours").value) || 0;
+    const undertimeHours = Number(document.getElementById("attUndertimeHours").value) || 0;
+    const overtimeHours = Number(document.getElementById("attOvertimeHours").value) || 0;
+    const leaveDays = Number(document.getElementById("attLeaveDays").value) || 0;
+
+    if (daysPresent < 0 || daysAbsent < 0 || daysPresent + daysAbsent > 31) {
+      alert("Days Present and Days Absent must be non-negative and add up to 31 or fewer.");
+      return;
+    }
+    if (lateHours < 0 || undertimeHours < 0 || overtimeHours < 0) {
+      alert("Hours cannot be negative.");
+      return;
+    }
+
+    const record = {
+      id: Date.now(),
+      employeeId: emp.id,
+      empCode: emp.empCode || "",
+      employeeName: emp.name,
+      periodStart,
+      periodEnd,
+      daysPresent,
+      daysAbsent,
+      lateHours,
+      undertimeHours,
+      overtimeHours,
+      leaveDays,
+      remarks: document.getElementById("attRemarks").value.trim()
+    };
+
+    attendanceRecords.unshift(record);
+    addAuditLog("Attendance recorded", `${emp.empCode} - ${emp.name}: Present ${daysPresent}, Absent ${daysAbsent}`);
+    saveData();
+    resetAttendanceForm();
+    renderAttendanceTable();
+  });
+}
+
+function resetAttendanceForm() {
+  if (!attendanceForm) return;
+  attendanceForm.reset();
+  document.getElementById("attDaysAbsent").value = 0;
+  document.getElementById("attLateHours").value = 0;
+  document.getElementById("attUndertimeHours").value = 0;
+  document.getElementById("attOvertimeHours").value = 0;
+  document.getElementById("attLeaveDays").value = 0;
+}
+
+function deleteAttendanceRecord(id) {
+  if (!confirm("Delete this attendance record?")) return;
+  const rec = attendanceRecords.find(r => r.id === id);
+  attendanceRecords = attendanceRecords.filter(r => r.id !== id);
+  if (rec) addAuditLog("Attendance record deleted", `${rec.empCode} - ${rec.employeeName}`);
+  saveData();
+  renderAttendanceTable();
+}
+
+function renderAttendanceTable() {
+  const table = document.getElementById("attendanceTable");
+  if (!table) return;
+
+  if (attendanceRecords.length === 0) {
+    table.innerHTML = `<tr><td colspan="6" class="empty-row">No attendance records yet.</td></tr>`;
+    return;
+  }
+
+  table.innerHTML = attendanceRecords.map(rec => `
+    <tr>
+      <td>${rec.employeeName}</td>
+      <td>${formatDate(rec.periodStart)} - ${formatDate(rec.periodEnd)}</td>
+      <td>${rec.daysPresent}</td>
+      <td>${rec.daysAbsent}</td>
+      <td>${rec.lateHours} / ${rec.undertimeHours} / ${rec.overtimeHours}</td>
+      <td><button class="action-btn delete" onclick="deleteAttendanceRecord(${rec.id})">Delete</button></td>
+    </tr>
+  `).join("");
+}
+
+const leaveForm = document.getElementById("leaveForm");
+if (leaveForm) {
+  leaveForm.addEventListener("submit", function(e) {
+    e.preventDefault();
+
+    const empId = Number(document.getElementById("leaveEmployee").value);
+    const emp = employees.find(employee => employee.id === empId);
+    if (!emp) {
+      alert("Please select an employee.");
+      return;
+    }
+
+    const startDate = document.getElementById("leaveStart").value;
+    const endDate = document.getElementById("leaveEnd").value;
+    if (!startDate || !endDate) {
+      alert("Please set the leave dates.");
+      return;
+    }
+    if (new Date(endDate) < new Date(startDate)) {
+      alert("End Date cannot be earlier than the Start Date.");
+      return;
+    }
+
+    const days = Math.round((new Date(endDate) - new Date(startDate)) / (1000 * 60 * 60 * 24)) + 1;
+
+    const request = {
+      id: Date.now(),
+      employeeId: emp.id,
+      empCode: emp.empCode || "",
+      employeeName: emp.name,
+      leaveType: document.getElementById("leaveType").value,
+      startDate,
+      endDate,
+      days,
+      reason: document.getElementById("leaveReason").value.trim(),
+      status: "Pending",
+      dateRequested: new Date().toLocaleString()
+    };
+
+    leaveRequests.unshift(request);
+    addAuditLog("Leave requested", `${emp.empCode} - ${emp.name}: ${request.leaveType}, ${days} day(s)`);
+    saveData();
+    leaveForm.reset();
+    renderLeaveRequests();
+  });
+}
+
+function setLeaveStatus(id, status) {
+  const req = leaveRequests.find(r => r.id === id);
+  if (!req) return;
+  req.status = status;
+  addAuditLog("Leave " + status.toLowerCase(), `${req.empCode} - ${req.employeeName}: ${req.leaveType}`);
+  saveData();
+  renderLeaveRequests();
+}
+
+function renderLeaveRequests() {
+  const table = document.getElementById("leaveTable");
+  if (!table) return;
+  const statusFilter = document.getElementById("leaveStatusFilter") ? document.getElementById("leaveStatusFilter").value : "";
+
+  const filtered = leaveRequests.filter(req => !statusFilter || req.status === statusFilter);
+
+  if (leaveRequests.length === 0) {
+    table.innerHTML = `<tr><td colspan="6" class="empty-row">No leave requests yet.</td></tr>`;
+    return;
+  }
+  if (filtered.length === 0) {
+    table.innerHTML = `<tr><td colspan="6" class="empty-row">No requests match this filter.</td></tr>`;
+    return;
+  }
+
+  table.innerHTML = filtered.map(req => {
+    let actions = "";
+    if (req.status === "Pending") {
+      actions = `<button class="action-btn pay-btn" onclick="setLeaveStatus(${req.id}, 'Approved')">Approve</button>
+                 <button class="action-btn void-btn" onclick="setLeaveStatus(${req.id}, 'Rejected')">Reject</button>`;
+    }
+    return `
+      <tr>
+        <td>${req.employeeName}</td>
+        <td>${req.leaveType}</td>
+        <td>${formatDate(req.startDate)} - ${formatDate(req.endDate)}</td>
+        <td>${req.days}</td>
+        <td><span class="status-badge" data-status="${req.status}">${req.status}</span></td>
+        <td>${actions || "-"}</td>
+      </tr>
+    `;
+  }).join("");
+}
+
+function loadApprovedLeaveDays() {
+  const empId = Number(document.getElementById("attEmployee").value);
+  const periodStart = document.getElementById("attPeriodStart").value;
+  const periodEnd = document.getElementById("attPeriodEnd").value;
+
+  if (!empId) {
+    alert("Select an employee first.");
+    return;
+  }
+  if (!periodStart || !periodEnd) {
+    alert("Set the attendance period first.");
+    return;
+  }
+
+  const approved = leaveRequests.filter(req =>
+    req.employeeId === empId &&
+    req.status === "Approved" &&
+    req.startDate <= periodEnd &&
+    req.endDate >= periodStart
+  );
+
+  const totalDays = approved.reduce((sum, req) => sum + req.days, 0);
+  document.getElementById("attLeaveDays").value = totalDays;
+
+  if (approved.length === 0) {
+    alert("No approved leave requests found for this employee within the selected period.");
+  }
+}
+
+function loadFromAttendance() {
+  const empId = Number(document.getElementById("payEmployee").value);
+  if (!empId) {
+    alert("Select an employee first.");
+    return;
+  }
+
+  const periodStart = document.getElementById("periodStart").value;
+  const periodEnd = document.getElementById("periodEnd").value;
+
+  let match;
+  if (periodStart && periodEnd) {
+    match = attendanceRecords.find(rec => rec.employeeId === empId && rec.periodStart === periodStart && rec.periodEnd === periodEnd);
+  }
+  if (!match) {
+    match = attendanceRecords.find(rec => rec.employeeId === empId);
+  }
+
+  if (!match) {
+    alert("No attendance record found for this employee. Log attendance first.");
+    return;
+  }
+
+  document.getElementById("daysWorked").value = match.daysPresent;
+  document.getElementById("overtimeHours").value = match.overtimeHours;
+  if (!periodStart) document.getElementById("periodStart").value = match.periodStart;
+  if (!periodEnd) document.getElementById("periodEnd").value = match.periodEnd;
+
+  updateLivePreview();
+}
+
+/* ---------- Audit trail ---------- */
+
+function renderAuditTrail() {
+  const table = document.getElementById("auditTable");
+  if (!table) return;
+
+  if (auditLog.length === 0) {
+    table.innerHTML = `<tr><td colspan="3" class="empty-row">No activity logged yet.</td></tr>`;
+    return;
+  }
+
+  table.innerHTML = auditLog.map(entry => `
+    <tr>
+      <td>${entry.timestamp}</td>
+      <td>${entry.action}</td>
+      <td>${entry.details || "-"}</td>
+    </tr>
+  `).join("");
+}
+
+/* ---------- Authentication & RBAC ---------- */
+
+function applyRolePermissions() {
+  if (!currentUser) return;
+  const allowed = ROLE_PERMISSIONS[currentUser.role] || [];
+  document.querySelectorAll(".nav").forEach(btn => {
+    const section = btn.dataset.section;
+    btn.classList.toggle("role-hidden", !allowed.includes(section));
+  });
+}
+
+function onLoginSuccess() {
+  document.getElementById("loginScreen").classList.add("hidden");
+  document.getElementById("appRoot").classList.remove("hidden");
+
+  document.getElementById("currentUserName").textContent = currentUser.username;
+  document.getElementById("currentUserRole").textContent = currentUser.role;
+  document.getElementById("userAvatar").textContent = currentUser.username.charAt(0).toUpperCase();
+
+  applyRolePermissions();
+
+  const allowed = ROLE_PERMISSIONS[currentUser.role] || ["dashboard"];
+  showSection(allowed[0]);
+
+  renderUsersTable();
+  refreshUserEmployeeDropdown();
+}
+
+const loginForm = document.getElementById("loginForm");
+if (loginForm) {
+  loginForm.addEventListener("submit", function(e) {
+    e.preventDefault();
+    const username = document.getElementById("loginUsername").value.trim();
+    const password = document.getElementById("loginPassword").value;
+    const errorEl = document.getElementById("loginError");
+
+    const user = users.find(u => u.username.toLowerCase() === username.toLowerCase() && u.password === password);
+    if (!user) {
+      errorEl.textContent = "Invalid username or password.";
+      errorEl.style.display = "block";
+      return;
+    }
+
+    errorEl.style.display = "none";
+    currentUser = user;
+    localStorage.setItem("currentUserId", String(user.id));
+    addAuditLog("User logged in", user.username);
+    loginForm.reset();
+    onLoginSuccess();
+  });
+}
+
+function logout() {
+  if (!confirm("Sign out?")) return;
+  addAuditLog("User logged out", currentUser ? currentUser.username : "");
+  localStorage.removeItem("currentUserId");
+  location.reload();
+}
+
+function tryAutoLogin() {
+  const savedId = localStorage.getItem("currentUserId");
+  if (!savedId) return false;
+  const user = users.find(u => u.id === Number(savedId));
+  if (!user) return false;
+  currentUser = user;
+  onLoginSuccess();
+  return true;
+}
+
+/* ---------- Users management ---------- */
+
+function toggleUserEmployeeLink() {
+  const role = document.getElementById("newUserRole").value;
+  const wrap = document.getElementById("userEmployeeLinkWrap");
+  if (wrap) wrap.style.display = role === "Employee" ? "block" : "none";
+}
+
+function refreshUserEmployeeDropdown() {
+  const select = document.getElementById("newUserEmployee");
+  if (!select) return;
+  select.innerHTML = employees.map(emp => `<option value="${emp.id}">${emp.empCode || ""} - ${emp.name}</option>`).join("");
+}
+
+const userForm = document.getElementById("userForm");
+if (userForm) {
+  userForm.addEventListener("submit", function(e) {
+    e.preventDefault();
+
+    const username = document.getElementById("newUsername").value.trim();
+    const password = document.getElementById("newPassword").value;
+    const role = document.getElementById("newUserRole").value;
+    const employeeId = role === "Employee" ? Number(document.getElementById("newUserEmployee").value) : null;
+
+    if (!username || !password) {
+      alert("Username and password are required.");
+      return;
+    }
+    if (users.some(u => u.username.toLowerCase() === username.toLowerCase())) {
+      alert("That username is already taken.");
+      return;
+    }
+    if (role === "Employee" && !employeeId) {
+      alert("Please link this account to an employee.");
+      return;
+    }
+
+    const newUser = { id: Date.now(), username, password, role, employeeId };
+    users.push(newUser);
+    addAuditLog("User account created", `${username} (${role})`);
+    saveData();
+    userForm.reset();
+    toggleUserEmployeeLink();
+    renderUsersTable();
+  });
+}
+
+function deleteUser(id) {
+  const target = users.find(u => u.id === id);
+  if (!target) return;
+  if (currentUser && target.id === currentUser.id) {
+    alert("You can't delete the account you're currently signed in with.");
+    return;
+  }
+  if (target.role === "Admin" && users.filter(u => u.role === "Admin").length <= 1) {
+    alert("At least one Admin account must remain.");
+    return;
+  }
+  if (!confirm(`Delete user "${target.username}"?`)) return;
+  users = users.filter(u => u.id !== id);
+  addAuditLog("User account deleted", target.username);
+  saveData();
+  renderUsersTable();
+}
+
+function renderUsersTable() {
+  const table = document.getElementById("usersTable");
+  if (!table) return;
+
+  table.innerHTML = users.map(u => {
+    const linkedEmp = u.employeeId ? employees.find(emp => emp.id === u.employeeId) : null;
+    return `
+      <tr>
+        <td>${u.username}</td>
+        <td><span class="status-badge" data-status="${u.role === 'Admin' ? 'Active' : (u.role === 'Payroll Officer' ? 'Finalized' : 'Pending')}">${u.role}</span></td>
+        <td>${linkedEmp ? linkedEmp.name : "-"}</td>
+        <td><button class="action-btn delete" onclick="deleteUser(${u.id})">Delete</button></td>
+      </tr>
+    `;
+  }).join("");
+}
+
+/* ---------- My Payslips (Employee self-service) ---------- */
+
+function renderMyPayslips() {
+  if (!currentUser || !currentUser.employeeId) return;
+  const emp = employees.find(e => e.id === currentUser.employeeId);
+  const profilePanel = document.getElementById("myProfilePanel");
+  const table = document.getElementById("myPayslipsTable");
+  if (!emp) {
+    if (profilePanel) profilePanel.innerHTML = `<p class="muted">No employee profile is linked to this account.</p>`;
+    if (table) table.innerHTML = `<tr><td colspan="6" class="empty-row">No records.</td></tr>`;
+    return;
+  }
+
+  if (profilePanel) {
+    profilePanel.innerHTML = `
+      <h2>My Profile</h2>
+      <div class="profile-grid">
+        <div><span>Employee ID</span><strong>${emp.empCode || "-"}</strong></div>
+        <div><span>Name</span><strong>${emp.name}</strong></div>
+        <div><span>Position</span><strong>${emp.position}</strong></div>
+        <div><span>Department</span><strong>${emp.department}</strong></div>
+        <div><span>Status</span><span class="status-badge" data-status="${emp.status}">${emp.status}</span></div>
+        <div><span>Date Hired</span><strong>${formatDate(emp.dateHired)}</strong></div>
+      </div>
+    `;
+  }
+
+  const myRecords = payrollHistory.filter(rec => rec.empCode && rec.empCode === emp.empCode);
+
+  if (table) {
+    if (myRecords.length === 0) {
+      table.innerHTML = `<tr><td colspan="6" class="empty-row">No payslips yet.</td></tr>`;
+    } else {
+      table.innerHTML = myRecords.map(rec => `
+        <tr>
+          <td class="payslip-no">${rec.payslipNo || "-"}</td>
+          <td>${formatDate(rec.periodStart)} - ${formatDate(rec.periodEnd)}</td>
+          <td>${formatDate(rec.payDate)}</td>
+          <td><strong>&#8369;${money(rec.netPay)}</strong></td>
+          <td><span class="status-badge" data-status="${rec.status}">${rec.status}</span></td>
+          <td><button class="action-btn view" onclick="viewMyPayslip(${rec.id})">View</button></td>
+        </tr>
+      `).join("");
+    }
+  }
+}
+
+function viewMyPayslip(id) {
+  const rec = payrollHistory.find(r => r.id === id);
+  if (!rec || !currentUser) return;
+  const emp = employees.find(e => e.id === currentUser.employeeId);
+  if (!emp || rec.empCode !== emp.empCode) return;
+  renderPayslip(rec, "myPayslipOutput");
+}
+
+/* ---------- Export CSV ---------- */
+
+function escapeCSV(val) {
+  const s = String(val === undefined || val === null ? "" : val);
+  if (/[",\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+  return s;
+}
+
+function downloadCSV(filename, headers, rows) {
+  const lines = [headers, ...rows].map(row => row.map(escapeCSV).join(",")).join("\r\n");
+  const blob = new Blob(["\ufeff" + lines], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function getFilteredHistory() {
+  const searchEl = document.getElementById("searchHistory");
+  const search = searchEl ? searchEl.value.toLowerCase() : "";
+  const dateFrom = document.getElementById("historyDateFrom") ? document.getElementById("historyDateFrom").value : "";
+  const dateTo = document.getElementById("historyDateTo") ? document.getElementById("historyDateTo").value : "";
+  const deptFilter = document.getElementById("historyDeptFilter") ? document.getElementById("historyDeptFilter").value : "";
+  const statusFilter = document.getElementById("historyStatusFilter") ? document.getElementById("historyStatusFilter").value : "";
+
+  return payrollHistory.filter(item => {
+    const matchesSearch = item.employee.toLowerCase().includes(search) || (item.empCode || "").toLowerCase().includes(search);
+    const matchesFrom = !dateFrom || (item.payDate && item.payDate >= dateFrom);
+    const matchesTo = !dateTo || (item.payDate && item.payDate <= dateTo);
+    const matchesDept = !deptFilter || item.department === deptFilter;
+    const matchesStatus = !statusFilter || item.status === statusFilter;
+    return matchesSearch && matchesFrom && matchesTo && matchesDept && matchesStatus;
+  });
+}
+
+function exportHistoryCSV() {
+  const rows = getFilteredHistory().map(item => [
+    item.payslipNo, item.periodStart, item.periodEnd, item.payDate,
+    item.empCode, item.employee, item.department,
+    item.grossPay.toFixed(2), item.deductions.toFixed(2), item.netPay.toFixed(2), item.status
+  ]);
+  const headers = ["Payslip No", "Period Start", "Period End", "Pay Date", "Employee ID", "Employee", "Department", "Gross Pay", "Deductions", "Net Pay", "Status"];
+  downloadCSV("payroll-history.csv", headers, rows);
+  addAuditLog("Exported payroll history CSV", `${rows.length} record(s)`);
+}
+
+function getFilteredDeptReport() {
+  const dateFrom = document.getElementById("reportDateFrom") ? document.getElementById("reportDateFrom").value : "";
+  const dateTo = document.getElementById("reportDateTo") ? document.getElementById("reportDateTo").value : "";
+
+  const filtered = payrollHistory.filter(item => {
+    if (item.status === "Cancelled") return false;
+    const matchesFrom = !dateFrom || (item.payDate && item.payDate >= dateFrom);
+    const matchesTo = !dateTo || (item.payDate && item.payDate <= dateTo);
+    return matchesFrom && matchesTo;
+  });
+
+  const deptMap = {};
+  filtered.forEach(item => {
+    const dept = item.department || "Unassigned";
+    if (!deptMap[dept]) deptMap[dept] = { runs: 0, gross: 0, deductions: 0, net: 0 };
+    deptMap[dept].runs += 1;
+    deptMap[dept].gross += item.grossPay;
+    deptMap[dept].deductions += item.deductions;
+    deptMap[dept].net += item.netPay;
+  });
+
+  return deptMap;
+}
+
+function exportDeptReportCSV() {
+  const deptMap = getFilteredDeptReport();
+  const rows = Object.keys(deptMap).map(dept => [
+    dept, deptMap[dept].runs, deptMap[dept].gross.toFixed(2), deptMap[dept].deductions.toFixed(2), deptMap[dept].net.toFixed(2)
+  ]);
+  const headers = ["Department", "Payroll Runs", "Gross Pay", "Deductions", "Net Pay"];
+  downloadCSV("department-payroll-report.csv", headers, rows);
+  addAuditLog("Exported department report CSV", `${rows.length} department(s)`);
+}
+
+function printReports() {
+  document.body.classList.add("print-reports-mode");
+  window.print();
+}
+
+window.addEventListener("afterprint", () => {
+  document.body.classList.remove("print-reports-mode");
+});
 
 /* ---------- Init ---------- */
 
@@ -811,7 +1486,12 @@ setInterval(updateToday, 1000);
 updateToday();
 renderEmployees();
 renderHistory();
+renderAttendanceTable();
+renderLeaveRequests();
+renderAuditTrail();
 updateDashboard();
 applyDeductionDefaultsToForm();
 updateLivePreview();
 saveData();
+
+tryAutoLogin();
