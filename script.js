@@ -13,7 +13,9 @@ let companySettings = JSON.parse(localStorage.getItem("companySettings")) || {
   address: "",
   contact: "",
   email: "",
-  tin: ""
+  tin: "",
+  departments: ["Admin", "Sales", "Operations", "IT", "Finance"],
+  lockedPeriods: []
 };
 
 let deductionDefaults = JSON.parse(localStorage.getItem("deductionDefaults")) || {
@@ -30,6 +32,9 @@ let attendanceRecords = JSON.parse(localStorage.getItem("attendanceRecords")) ||
 let leaveRequests = JSON.parse(localStorage.getItem("leaveRequests")) || [];
 let auditLog = JSON.parse(localStorage.getItem("auditLog")) || [];
 
+let loans = JSON.parse(localStorage.getItem("loans")) || [];
+let recurringDeductions = JSON.parse(localStorage.getItem("recurringDeductions")) || [];
+
 let users = JSON.parse(localStorage.getItem("users")) || [
   { id: 1, username: "admin", password: "admin123", role: "Admin", employeeId: null },
   { id: 2, username: "officer", password: "officer123", role: "Payroll Officer", employeeId: null },
@@ -37,17 +42,43 @@ let users = JSON.parse(localStorage.getItem("users")) || [
 ];
 
 let currentUser = null;
+let currentDetailEmployeeId = null;
+let inactivityTimer = null;
+const INACTIVITY_LIMIT_MS = 15 * 60 * 1000; // 15 minutes
 
 const ROLE_PERMISSIONS = {
-  "Admin": ["dashboard", "employees", "attendance", "payroll", "history", "reports", "settings"],
-  "Payroll Officer": ["dashboard", "employees", "attendance", "payroll", "history", "reports"],
+  "Admin": ["dashboard", "employees", "attendance", "payroll", "loans", "history", "reports", "settings"],
+  "Payroll Officer": ["dashboard", "employees", "attendance", "payroll", "loans", "history", "reports"],
   "Employee": ["myPayslips"]
 };
+
+/* ---------- Security helper: HTML escaping ---------- */
+/* Applied wherever user-supplied text is inserted via innerHTML, to prevent
+   stored XSS from names, remarks, reasons, labels, company info, etc. */
+function escapeHtml(value) {
+  if (value === undefined || value === null) return "";
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
 
 /* ---------- Migration: fill in new fields on old data ---------- */
 
 function migrateData() {
   let changed = false;
+
+  if (!Array.isArray(companySettings.departments) || companySettings.departments.length === 0) {
+    companySettings.departments = ["Admin", "Sales", "Operations", "IT", "Finance"];
+    changed = true;
+  }
+  if (!Array.isArray(companySettings.lockedPeriods)) {
+    companySettings.lockedPeriods = [];
+    changed = true;
+  }
+
   employees.forEach(emp => {
     if (!emp.empCode) {
       empCodeCounter += 1;
@@ -57,6 +88,27 @@ function migrateData() {
     if (!emp.status) { emp.status = "Active"; changed = true; }
     if (emp.dateHired === undefined) { emp.dateHired = ""; changed = true; }
     if (emp.contact === undefined) { emp.contact = ""; changed = true; }
+    if (emp.employmentType === undefined) { emp.employmentType = "Regular"; changed = true; }
+    if (emp.payFrequency === undefined) { emp.payFrequency = "Monthly"; changed = true; }
+    if (emp.birthdate === undefined) { emp.birthdate = ""; changed = true; }
+    if (emp.email === undefined) { emp.email = ""; changed = true; }
+    if (emp.address === undefined) { emp.address = ""; changed = true; }
+    if (emp.emergencyName === undefined) { emp.emergencyName = ""; changed = true; }
+    if (emp.emergencyPhone === undefined) { emp.emergencyPhone = ""; changed = true; }
+    if (emp.sssNo === undefined) { emp.sssNo = ""; changed = true; }
+    if (emp.philhealthNo === undefined) { emp.philhealthNo = ""; changed = true; }
+    if (emp.pagibigNo === undefined) { emp.pagibigNo = ""; changed = true; }
+    if (emp.tin === undefined) { emp.tin = ""; changed = true; }
+    if (emp.bankName === undefined) { emp.bankName = ""; changed = true; }
+    if (emp.bankAccount === undefined) { emp.bankAccount = ""; changed = true; }
+    if (emp.vlBalance === undefined) { emp.vlBalance = 5; changed = true; }
+    if (emp.slBalance === undefined) { emp.slBalance = 5; changed = true; }
+    if (!Array.isArray(emp.salaryHistory)) { emp.salaryHistory = []; changed = true; }
+    if (!Array.isArray(emp.employmentHistory)) { emp.employmentHistory = []; changed = true; }
+    if (!companySettings.departments.includes(emp.department) && emp.department) {
+      companySettings.departments.push(emp.department);
+      changed = true;
+    }
   });
 
   payrollHistory.forEach(rec => {
@@ -68,7 +120,19 @@ function migrateData() {
     if (rec.tax === undefined) { rec.tax = 0; changed = true; }
     if (rec.otherDeductionsTotal === undefined) { rec.otherDeductionsTotal = 0; changed = true; }
     if (!rec.empCode) { rec.empCode = ""; changed = true; }
+    if (rec.holidayPay === undefined) { rec.holidayPay = 0; changed = true; }
+    if (rec.restDayPay === undefined) { rec.restDayPay = 0; changed = true; }
+    if (rec.nightDiffPay === undefined) { rec.nightDiffPay = 0; changed = true; }
+    if (rec.employerSss === undefined) { rec.employerSss = 0; changed = true; }
+    if (rec.employerPhilhealth === undefined) { rec.employerPhilhealth = 0; changed = true; }
+    if (rec.employerPagibig === undefined) { rec.employerPagibig = 0; changed = true; }
+    if (!Array.isArray(rec.loanDeductions)) { rec.loanDeductions = []; changed = true; }
+    if (rec.loanDeductionsTotal === undefined) { rec.loanDeductionsTotal = 0; changed = true; }
+    if (rec.payFrequency === undefined) { rec.payFrequency = "Monthly"; changed = true; }
   });
+
+  if (!Array.isArray(loans)) { loans = []; changed = true; }
+  if (!Array.isArray(recurringDeductions)) { recurringDeductions = []; changed = true; }
 
   // Assign payslip numbers to old records that don't have one, oldest first
   const needsPayslipNo = payrollHistory.filter(rec => !rec.payslipNo);
@@ -118,6 +182,8 @@ function saveData() {
   localStorage.setItem("leaveRequests", JSON.stringify(leaveRequests));
   localStorage.setItem("auditLog", JSON.stringify(auditLog));
   localStorage.setItem("users", JSON.stringify(users));
+  localStorage.setItem("loans", JSON.stringify(loans));
+  localStorage.setItem("recurringDeductions", JSON.stringify(recurringDeductions));
 }
 
 /* ---------- Navigation ---------- */
@@ -142,9 +208,10 @@ function showSection(sectionId) {
   if (titleEl) titleEl.textContent = activeBtn.dataset.title || "";
   if (subtitleEl) subtitleEl.textContent = activeBtn.dataset.subtitle || "";
 
-  if (sectionId === "reports") { renderReports(); renderAuditTrail(); populateThirteenthEmployeeDropdown(); renderTaxSummary(); }
-  if (sectionId === "settings") { loadSettingsIntoForm(); renderUsersTable(); }
+  if (sectionId === "reports") { renderReports(); renderAuditTrail(); populateThirteenthEmployeeDropdown(); renderTaxSummary(); renderEmployerContributions(); }
+  if (sectionId === "settings") { loadSettingsIntoForm(); renderUsersTable(); renderDepartmentList(); renderLockedPeriods(); }
   if (sectionId === "attendance") { renderAttendanceTable(); renderLeaveRequests(); }
+  if (sectionId === "loans") { renderLoansTable(); renderRecurringDeductionsTable(); refreshLoanRecurringDropdowns(); }
   if (sectionId === "myPayslips") renderMyPayslips();
 
   closeSidebar();
@@ -180,6 +247,79 @@ if (sidebarOverlay) {
   sidebarOverlay.addEventListener("click", closeSidebar);
 }
 
+/* ---------- Departments (dynamic, replacing fixed dropdowns) ---------- */
+
+function getDepartments() {
+  return companySettings.departments && companySettings.departments.length
+    ? companySettings.departments
+    : ["Admin", "Sales", "Operations", "IT", "Finance"];
+}
+
+function populateDepartmentSelects() {
+  const depts = getDepartments();
+  const optionsHtml = depts.map(d => `<option>${escapeHtml(d)}</option>`).join("");
+
+  const empDeptSelect = document.getElementById("empDepartment");
+  if (empDeptSelect) {
+    const current = empDeptSelect.value;
+    empDeptSelect.innerHTML = `<option value="">Select department</option>` + optionsHtml;
+    if (current && depts.includes(current)) empDeptSelect.value = current;
+  }
+
+  ["filterDepartment", "historyDeptFilter"].forEach(id => {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    const current = sel.value;
+    sel.innerHTML = `<option value="">All departments</option>` + optionsHtml;
+    if (current && depts.includes(current)) sel.value = current;
+  });
+}
+
+function renderDepartmentList() {
+  const wrap = document.getElementById("departmentList");
+  if (!wrap) return;
+  const depts = getDepartments();
+  wrap.innerHTML = depts.map(d => `
+    <span class="dept-chip">${escapeHtml(d)}
+      <button type="button" title="Remove" onclick="removeDepartment('${escapeHtml(d).replace(/'/g, "\\'")}')">&times;</button>
+    </span>
+  `).join("");
+}
+
+function removeDepartment(name) {
+  if (employees.some(emp => emp.department === name)) {
+    alert(`Cannot remove "${name}" — one or more employees are still assigned to it. Reassign them first.`);
+    return;
+  }
+  if (!confirm(`Remove department "${name}"?`)) return;
+  companySettings.departments = getDepartments().filter(d => d !== name);
+  addAuditLog("Department removed", name);
+  saveData();
+  renderDepartmentList();
+  populateDepartmentSelects();
+}
+
+const departmentForm = document.getElementById("departmentForm");
+if (departmentForm) {
+  departmentForm.addEventListener("submit", function(e) {
+    e.preventDefault();
+    const input = document.getElementById("newDepartmentName");
+    const name = input.value.trim();
+    if (!name) return;
+    const depts = getDepartments();
+    if (depts.some(d => d.toLowerCase() === name.toLowerCase())) {
+      alert("That department already exists.");
+      return;
+    }
+    companySettings.departments.push(name);
+    addAuditLog("Department added", name);
+    saveData();
+    input.value = "";
+    renderDepartmentList();
+    populateDepartmentSelects();
+  });
+}
+
 /* ---------- Employees ---------- */
 
 function renderEmployees() {
@@ -200,18 +340,20 @@ function renderEmployees() {
   });
 
   if (filtered.length === 0) {
-    table.innerHTML = `<tr><td colspan="7" class="empty-row">No employees match your search.</td></tr>`;
+    table.innerHTML = `<tr><td colspan="8" class="empty-row">No employees match your search.</td></tr>`;
   } else {
     table.innerHTML = filtered.map(emp => `
       <tr>
-        <td>${emp.empCode || "-"}</td>
-        <td>${emp.name}</td>
-        <td>${emp.position}</td>
-        <td><span class="dept-badge" data-dept="${emp.department}">${emp.department}</span></td>
+        <td>${escapeHtml(emp.empCode || "-")}</td>
+        <td>${escapeHtml(emp.name)}</td>
+        <td>${escapeHtml(emp.position)}</td>
+        <td><span class="dept-badge" data-dept="${escapeHtml(emp.department)}">${escapeHtml(emp.department)}</span></td>
         <td>&#8369;${money(emp.rate)}</td>
-        <td><span class="status-badge" data-status="${emp.status}">${emp.status}</span></td>
+        <td>${money(emp.vlBalance || 0)} / ${money(emp.slBalance || 0)}</td>
+        <td><span class="status-badge" data-status="${escapeHtml(emp.status)}">${escapeHtml(emp.status)}</span></td>
         <td>
           <button class="action-btn edit" onclick="editEmployee(${emp.id})">Edit</button>
+          <button class="action-btn view" onclick="viewEmployeeDetail(${emp.id})">History</button>
           <button class="action-btn delete" onclick="deleteEmployee(${emp.id})">Delete</button>
         </td>
       </tr>
@@ -220,6 +362,8 @@ function renderEmployees() {
 
   renderPayrollEmployeeOptions();
   refreshAttendanceLeaveDropdowns();
+  refreshLoanRecurringDropdowns();
+  refreshUserEmployeeDropdown();
   updateDashboard();
 }
 
@@ -230,7 +374,7 @@ function renderPayrollEmployeeOptions() {
   const activeEmployees = employees.filter(emp => emp.status === "Active");
 
   select.innerHTML = `<option value="">Select employee</option>` + activeEmployees.map(emp =>
-    `<option value="${emp.id}">${emp.empCode || ""} - ${emp.name} (${emp.position})</option>`
+    `<option value="${emp.id}">${escapeHtml(emp.empCode || "")} - ${escapeHtml(emp.name)} (${escapeHtml(emp.position)})</option>`
   ).join("");
 
   if (current && activeEmployees.some(e => String(e.id) === current)) select.value = current;
@@ -247,10 +391,17 @@ employeeForm.addEventListener("submit", function(e) {
     return;
   }
 
+  const emailVal = document.getElementById("empEmail").value.trim();
+  if (emailVal && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailVal)) {
+    alert("Please enter a valid email address for the employee, or leave it blank.");
+    return;
+  }
+
   const id = document.getElementById("employeeId").value;
   let empCode;
+  let existing = null;
   if (id) {
-    const existing = employees.find(emp => emp.id === Number(id));
+    existing = employees.find(emp => emp.id === Number(id));
     empCode = existing ? existing.empCode : null;
   }
   if (!empCode) {
@@ -258,16 +409,66 @@ employeeForm.addEventListener("submit", function(e) {
     empCode = "EMP-" + String(empCodeCounter).padStart(4, "0");
   }
 
+  const salaryHistory = existing ? existing.salaryHistory || [] : [];
+  const employmentHistory = existing ? existing.employmentHistory || [] : [];
+
+  if (existing && Number(existing.rate) !== rate) {
+    salaryHistory.unshift({
+      date: new Date().toLocaleString(),
+      oldRate: existing.rate,
+      newRate: rate,
+      reason: "Rate updated via employee form"
+    });
+  }
+
+  const newStatus = document.getElementById("empStatus").value;
+  const newDept = document.getElementById("empDepartment").value;
+  const newPosition = document.getElementById("empPosition").value.trim();
+  if (existing) {
+    if (existing.status !== newStatus) {
+      employmentHistory.unshift({ date: new Date().toLocaleString(), event: "Status changed", details: `${existing.status} \u2192 ${newStatus}` });
+    }
+    if (existing.department !== newDept) {
+      employmentHistory.unshift({ date: new Date().toLocaleString(), event: "Department changed", details: `${existing.department} \u2192 ${newDept}` });
+    }
+    if (existing.position !== newPosition) {
+      employmentHistory.unshift({ date: new Date().toLocaleString(), event: "Position changed", details: `${existing.position} \u2192 ${newPosition}` });
+    }
+  } else {
+    employmentHistory.unshift({ date: new Date().toLocaleString(), event: "Hired", details: `${newPosition} - ${newDept}` });
+  }
+
+  if (newDept && !getDepartments().includes(newDept)) {
+    companySettings.departments.push(newDept);
+  }
+
   const employee = {
     id: id ? Number(id) : Date.now(),
     empCode: empCode,
     name: document.getElementById("empName").value.trim(),
-    position: document.getElementById("empPosition").value.trim(),
-    department: document.getElementById("empDepartment").value,
+    position: newPosition,
+    department: newDept,
     rate: rate,
-    status: document.getElementById("empStatus").value,
+    status: newStatus,
     dateHired: document.getElementById("empDateHired").value,
-    contact: document.getElementById("empContact").value.trim()
+    contact: document.getElementById("empContact").value.trim(),
+    employmentType: document.getElementById("empEmploymentType").value,
+    payFrequency: document.getElementById("empPayFrequency").value,
+    birthdate: document.getElementById("empBirthdate").value,
+    email: emailVal,
+    address: document.getElementById("empAddress").value.trim(),
+    emergencyName: document.getElementById("empEmergencyName").value.trim(),
+    emergencyPhone: document.getElementById("empEmergencyPhone").value.trim(),
+    sssNo: document.getElementById("empSssNo").value.trim(),
+    philhealthNo: document.getElementById("empPhilhealthNo").value.trim(),
+    pagibigNo: document.getElementById("empPagibigNo").value.trim(),
+    tin: document.getElementById("empTin").value.trim(),
+    bankName: document.getElementById("empBankName").value.trim(),
+    bankAccount: document.getElementById("empBankAccount").value.trim(),
+    vlBalance: Number(document.getElementById("empVlBalance").value) || 0,
+    slBalance: Number(document.getElementById("empSlBalance").value) || 0,
+    salaryHistory: salaryHistory,
+    employmentHistory: employmentHistory
   };
 
   if (id) {
@@ -280,19 +481,36 @@ employeeForm.addEventListener("submit", function(e) {
 
   saveData();
   resetEmployeeForm();
+  populateDepartmentSelects();
   renderEmployees();
-});
+}); 
 
 function editEmployee(id) {
   const emp = employees.find(employee => employee.id === id);
   document.getElementById("employeeId").value = emp.id;
   document.getElementById("empName").value = emp.name;
   document.getElementById("empPosition").value = emp.position;
+  populateDepartmentSelects();
   document.getElementById("empDepartment").value = emp.department;
   document.getElementById("dailyRate").value = emp.rate;
   document.getElementById("empStatus").value = emp.status || "Active";
   document.getElementById("empDateHired").value = emp.dateHired || "";
   document.getElementById("empContact").value = emp.contact || "";
+  document.getElementById("empEmploymentType").value = emp.employmentType || "Regular";
+  document.getElementById("empPayFrequency").value = emp.payFrequency || "Monthly";
+  document.getElementById("empBirthdate").value = emp.birthdate || "";
+  document.getElementById("empEmail").value = emp.email || "";
+  document.getElementById("empAddress").value = emp.address || "";
+  document.getElementById("empEmergencyName").value = emp.emergencyName || "";
+  document.getElementById("empEmergencyPhone").value = emp.emergencyPhone || "";
+  document.getElementById("empSssNo").value = emp.sssNo || "";
+  document.getElementById("empPhilhealthNo").value = emp.philhealthNo || "";
+  document.getElementById("empPagibigNo").value = emp.pagibigNo || "";
+  document.getElementById("empTin").value = emp.tin || "";
+  document.getElementById("empBankName").value = emp.bankName || "";
+  document.getElementById("empBankAccount").value = emp.bankAccount || "";
+  document.getElementById("empVlBalance").value = emp.vlBalance !== undefined ? emp.vlBalance : 5;
+  document.getElementById("empSlBalance").value = emp.slBalance !== undefined ? emp.slBalance : 5;
   document.getElementById("empCodePreview").textContent = "Employee ID: " + (emp.empCode || "-");
   const titleEl = document.getElementById("employeeFormTitle");
   if (titleEl) titleEl.textContent = "Update Employee";
@@ -305,6 +523,7 @@ function deleteEmployee(id) {
   employees = employees.filter(emp => emp.id !== id);
   if (emp) addAuditLog("Employee deleted", `${emp.empCode} - ${emp.name}`);
   saveData();
+  if (currentDetailEmployeeId === id) closeEmployeeDetail();
   renderEmployees();
 }
 
@@ -312,9 +531,61 @@ function resetEmployeeForm() {
   employeeForm.reset();
   document.getElementById("employeeId").value = "";
   document.getElementById("empStatus").value = "Active";
+  document.getElementById("empEmploymentType").value = "Regular";
+  document.getElementById("empPayFrequency").value = "Monthly";
+  document.getElementById("empVlBalance").value = 5;
+  document.getElementById("empSlBalance").value = 5;
   document.getElementById("empCodePreview").textContent = "Employee ID will be auto-generated";
   const titleEl = document.getElementById("employeeFormTitle");
   if (titleEl) titleEl.textContent = "Add Employee";
+}
+
+/* ---------- Employee detail: salary & employment history ---------- */
+
+function viewEmployeeDetail(id) {
+  const emp = employees.find(e => e.id === id);
+  if (!emp) return;
+  currentDetailEmployeeId = id;
+  document.getElementById("employeeDetailPanel").style.display = "block";
+  document.getElementById("employeeDetailTitle").textContent = `${emp.name} — Details`;
+
+  const salaryTable = document.getElementById("salaryHistoryTable");
+  const salaryHistory = emp.salaryHistory || [];
+  salaryTable.innerHTML = salaryHistory.length === 0
+    ? `<tr><td colspan="4" class="empty-row">No salary changes recorded.</td></tr>`
+    : salaryHistory.map(h => `
+      <tr>
+        <td>${escapeHtml(h.date)}</td>
+        <td>&#8369;${money(h.oldRate)}</td>
+        <td>&#8369;${money(h.newRate)}</td>
+        <td>${escapeHtml(h.reason || "-")}</td>
+      </tr>
+    `).join("");
+
+  const empTable = document.getElementById("employmentHistoryTable");
+  const employmentHistory = emp.employmentHistory || [];
+  empTable.innerHTML = employmentHistory.length === 0
+    ? `<tr><td colspan="3" class="empty-row">No employment history recorded.</td></tr>`
+    : employmentHistory.map(h => `
+      <tr>
+        <td>${escapeHtml(h.date)}</td>
+        <td>${escapeHtml(h.event)}</td>
+        <td>${escapeHtml(h.details || "-")}</td>
+      </tr>
+    `).join("");
+
+  document.getElementById("employeeDetailPanel").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function closeEmployeeDetail() {
+  currentDetailEmployeeId = null;
+  document.getElementById("employeeDetailPanel").style.display = "none";
+}
+
+function switchDetailTab(tab) {
+  const panel = document.getElementById("employeeDetailPanel");
+  panel.querySelectorAll(".tab-btn").forEach(btn => btn.classList.toggle("active", btn.dataset.tab === tab));
+  panel.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active-tab", p.id === tab));
 }
 
 /* ---------- Other deductions (dynamic rows) ---------- */
@@ -327,7 +598,7 @@ function addOtherDeductionRow(label, amount) {
   row.className = "other-ded-row";
   row.id = rowId;
   row.innerHTML = `
-    <input type="text" placeholder="Description (e.g. Cash Advance)" class="od-label" value="${label ? label.replace(/"/g, "&quot;") : ""}" />
+    <input type="text" placeholder="Description (e.g. Cash Advance)" class="od-label" value="${label ? escapeHtml(label) : ""}" />
     <input type="number" min="0" step="0.01" placeholder="0.00" class="od-amount" value="${amount || ""}" />
     <button type="button" class="remove-row-btn" onclick="document.getElementById('${rowId}').remove(); updateLivePreview();">&times;</button>
   `;
@@ -348,6 +619,201 @@ function readOtherDeductions() {
   return items;
 }
 
+function loadRecurringDeductions() {
+  const empId = Number(document.getElementById("payEmployee").value);
+  if (!empId) {
+    alert("Select an employee first.");
+    return;
+  }
+  const items = recurringDeductions.filter(r => r.employeeId === empId);
+  if (items.length === 0) {
+    alert("No recurring deductions set up for this employee. Add some in Loans & Deductions.");
+    return;
+  }
+  items.forEach(item => addOtherDeductionRow(item.label, item.amount));
+  updateLivePreview();
+}
+
+/* ---------- Loan deductions (dynamic, read-only display + editable amount) ---------- */
+
+function readLoanDeductions() {
+  const rows = document.querySelectorAll("#loanDeductionsList .loan-ded-row");
+  const items = [];
+  rows.forEach(row => {
+    const loanId = Number(row.dataset.loanId);
+    const amount = Number(row.querySelector(".loan-ded-amount").value) || 0;
+    if (amount > 0) items.push({ loanId, label: row.dataset.label, amount });
+  });
+  return items;
+}
+
+function loadActiveLoans() {
+  const empId = Number(document.getElementById("payEmployee").value);
+  const list = document.getElementById("loanDeductionsList");
+  if (!empId) {
+    alert("Select an employee first.");
+    return;
+  }
+  const activeLoans = loans.filter(l => l.employeeId === empId && l.balance > 0);
+  if (activeLoans.length === 0) {
+    alert("No active loans for this employee.");
+    return;
+  }
+  list.innerHTML = activeLoans.map(l => {
+    const installment = Math.min(l.installment, l.balance);
+    return `
+      <div class="loan-ded-row" data-loan-id="${l.id}" data-label="${escapeHtml(l.label)}">
+        <span>${escapeHtml(l.label)} (balance: &#8369;${money(l.balance)})</span>
+        <span style="display:flex; align-items:center; gap:8px;">
+          <input type="number" class="loan-ded-amount" min="0" max="${l.balance}" step="0.01" value="${installment}" style="width:110px; margin:0;" />
+        </span>
+      </div>
+    `;
+  }).join("");
+  list.querySelectorAll(".loan-ded-amount").forEach(inp => inp.addEventListener("input", updateLivePreview));
+  updateLivePreview();
+}
+
+/* ---------- Loans & recurring deductions management (Loans tab) ---------- */
+
+function refreshLoanRecurringDropdowns() {
+  const activeEmployees = employees.filter(emp => emp.status === "Active");
+  const optionsHtml = `<option value="">Select employee</option>` + activeEmployees.map(emp =>
+    `<option value="${emp.id}">${escapeHtml(emp.empCode || "")} - ${escapeHtml(emp.name)}</option>`
+  ).join("");
+  ["loanEmployee", "recurringEmployee"].forEach(id => {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    const current = sel.value;
+    sel.innerHTML = optionsHtml;
+    if (current) sel.value = current;
+  });
+}
+
+const loanForm = document.getElementById("loanForm");
+if (loanForm) {
+  loanForm.addEventListener("submit", function(e) {
+    e.preventDefault();
+    const empId = Number(document.getElementById("loanEmployee").value);
+    const emp = employees.find(employee => employee.id === empId);
+    if (!emp) {
+      alert("Please select an employee.");
+      return;
+    }
+    const principal = Number(document.getElementById("loanPrincipal").value);
+    const installment = Number(document.getElementById("loanInstallment").value);
+    if (principal <= 0 || installment <= 0) {
+      alert("Principal and installment must be greater than zero.");
+      return;
+    }
+    const loan = {
+      id: Date.now(),
+      employeeId: emp.id,
+      empCode: emp.empCode || "",
+      employeeName: emp.name,
+      label: document.getElementById("loanLabel").value.trim() || "Loan",
+      principal: principal,
+      balance: principal,
+      installment: installment,
+      dateGranted: document.getElementById("loanDateGranted").value
+    };
+    loans.unshift(loan);
+    addAuditLog("Loan added", `${loan.empCode} - ${loan.employeeName}: ${loan.label}, \u20b1${money(principal)}`);
+    saveData();
+    loanForm.reset();
+    renderLoansTable();
+  });
+}
+
+function renderLoansTable() {
+  const table = document.getElementById("loansTable");
+  if (!table) return;
+  if (loans.length === 0) {
+    table.innerHTML = `<tr><td colspan="7" class="empty-row">No loans or advances recorded.</td></tr>`;
+    return;
+  }
+  table.innerHTML = loans.map(l => {
+    const status = l.balance <= 0 ? "Paid Off" : "Ongoing";
+    return `
+      <tr>
+        <td>${escapeHtml(l.employeeName)}</td>
+        <td>${escapeHtml(l.label)}</td>
+        <td>&#8369;${money(l.principal)}</td>
+        <td>&#8369;${money(l.balance)}</td>
+        <td>&#8369;${money(l.installment)}</td>
+        <td><span class="status-badge" data-status="${status}">${status}</span></td>
+        <td><button class="action-btn delete" onclick="deleteLoan(${l.id})">Delete</button></td>
+      </tr>
+    `;
+  }).join("");
+}
+
+function deleteLoan(id) {
+  if (!confirm("Delete this loan record? This does not reverse any deductions already applied.")) return;
+  const loan = loans.find(l => l.id === id);
+  loans = loans.filter(l => l.id !== id);
+  if (loan) addAuditLog("Loan deleted", `${loan.empCode} - ${loan.employeeName}: ${loan.label}`);
+  saveData();
+  renderLoansTable();
+}
+
+const recurringDeductionForm = document.getElementById("recurringDeductionForm");
+if (recurringDeductionForm) {
+  recurringDeductionForm.addEventListener("submit", function(e) {
+    e.preventDefault();
+    const empId = Number(document.getElementById("recurringEmployee").value);
+    const emp = employees.find(employee => employee.id === empId);
+    if (!emp) {
+      alert("Please select an employee.");
+      return;
+    }
+    const amount = Number(document.getElementById("recurringAmount").value);
+    if (amount <= 0) {
+      alert("Amount must be greater than zero.");
+      return;
+    }
+    const item = {
+      id: Date.now(),
+      employeeId: emp.id,
+      empCode: emp.empCode || "",
+      employeeName: emp.name,
+      label: document.getElementById("recurringLabel").value.trim() || "Recurring Deduction",
+      amount: amount
+    };
+    recurringDeductions.unshift(item);
+    addAuditLog("Recurring deduction added", `${item.empCode} - ${item.employeeName}: ${item.label}`);
+    saveData();
+    recurringDeductionForm.reset();
+    renderRecurringDeductionsTable();
+  });
+}
+
+function renderRecurringDeductionsTable() {
+  const table = document.getElementById("recurringDeductionsTable");
+  if (!table) return;
+  if (recurringDeductions.length === 0) {
+    table.innerHTML = `<tr><td colspan="4" class="empty-row">No recurring deductions set up.</td></tr>`;
+    return;
+  }
+  table.innerHTML = recurringDeductions.map(r => `
+    <tr>
+      <td>${escapeHtml(r.employeeName)}</td>
+      <td>${escapeHtml(r.label)}</td>
+      <td>&#8369;${money(r.amount)}</td>
+      <td><button class="action-btn delete" onclick="deleteRecurringDeduction(${r.id})">Delete</button></td>
+    </tr>
+  `).join("");
+}
+
+function deleteRecurringDeduction(id) {
+  if (!confirm("Delete this recurring deduction?")) return;
+  const item = recurringDeductions.find(r => r.id === id);
+  recurringDeductions = recurringDeductions.filter(r => r.id !== id);
+  if (item) addAuditLog("Recurring deduction deleted", `${item.empCode} - ${item.employeeName}: ${item.label}`);
+  saveData();
+  renderRecurringDeductionsTable();
+}
+
 /* ---------- Payroll calculation (shared by live preview + submit) ---------- */
 
 /* ---------- Statutory government contribution formulas (2026 reference rates) ---------- */
@@ -355,6 +821,11 @@ function readOtherDeductions() {
 function computeSSS(monthlyCompensation) {
   const msc = Math.min(Math.max(Math.round(monthlyCompensation / 500) * 500, 5000), 35000);
   return Math.round(msc * 0.05);
+}
+
+function computeEmployerSSS(monthlyCompensation) {
+  const msc = Math.min(Math.max(Math.round(monthlyCompensation / 500) * 500, 5000), 35000);
+  return Math.round(msc * 0.10);
 }
 
 function computePhilHealth(basicSalary) {
@@ -380,23 +851,53 @@ function computeWithholdingTax(taxableIncome) {
   return Math.round(b.base + (taxableIncome - b.over) * b.rate);
 }
 
+/* Converts a gross for the current pay period into a monthly-equivalent
+   figure so government contribution/tax brackets (which are monthly)
+   apply correctly regardless of payroll frequency, then the frequency
+   factor is used again to prorate results back down. */
+function frequencyFactor(payFrequency) {
+  if (payFrequency === "Weekly") return 52 / 12;
+  if (payFrequency === "Semi-monthly") return 2;
+  return 1; // Monthly
+}
+
 function computeEarnings(emp, inputs) {
   const basicPay = emp.rate * inputs.daysWorked;
   const hourlyRate = emp.rate / 8;
   const overtimePay = inputs.overtimeHours * hourlyRate * 1.25;
-  const grossPay = basicPay + overtimePay + inputs.bonus;
-  return { basicPay, overtimePay, grossPay };
+  const restDayPay = (inputs.restDayHours || 0) * hourlyRate * 1.30;
+  const nightDiffPay = (inputs.nightDiffHours || 0) * hourlyRate * 0.10;
+
+  let holidayPay = 0;
+  if (inputs.holidayType === "Regular") {
+    holidayPay = (inputs.holidayDays || 0) * emp.rate * 2.0; // 200% of daily rate
+  } else if (inputs.holidayType === "Special") {
+    holidayPay = (inputs.holidayDays || 0) * emp.rate * 1.30; // 130% of daily rate
+  }
+
+  const grossPay = basicPay + overtimePay + restDayPay + nightDiffPay + holidayPay + inputs.bonus;
+  return { basicPay, overtimePay, restDayPay, nightDiffPay, holidayPay, grossPay };
 }
 
 function toggleAutoCompute() {
-  const autoEl = document.getElementById("autoCompute");
-  if (!autoEl) return;
-  const auto = autoEl.checked;
+  const auto = document.getElementById("autoCompute").checked;
   ["sss", "philhealth", "pagibig", "tax"].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.readOnly = auto;
   });
   if (auto) autoComputeGovContributions();
+}
+
+function readPremiumInputs() {
+  return {
+    daysWorked: Number(document.getElementById("daysWorked").value) || 0,
+    overtimeHours: Number(document.getElementById("overtimeHours").value) || 0,
+    restDayHours: Number(document.getElementById("restDayHours").value) || 0,
+    nightDiffHours: Number(document.getElementById("nightDiffHours").value) || 0,
+    holidayDays: Number(document.getElementById("holidayDays").value) || 0,
+    holidayType: document.getElementById("holidayType").value,
+    bonus: Number(document.getElementById("bonus").value) || 0
+  };
 }
 
 function autoComputeGovContributions() {
@@ -407,16 +908,23 @@ function autoComputeGovContributions() {
   const emp = employees.find(employee => employee.id === empId);
   if (!emp) return;
 
-  const daysWorked = Number(document.getElementById("daysWorked").value) || 0;
-  const overtimeHours = Number(document.getElementById("overtimeHours").value) || 0;
-  const bonus = Number(document.getElementById("bonus").value) || 0;
+  const inputs = readPremiumInputs();
+  const earnings = computeEarnings(emp, inputs);
 
-  const earnings = computeEarnings(emp, { daysWorked, overtimeHours, bonus });
-  const sss = computeSSS(earnings.grossPay);
-  const philhealth = computePhilHealth(earnings.basicPay);
-  const pagibig = computePagibig(earnings.grossPay);
-  const taxableIncome = earnings.grossPay - sss - philhealth - pagibig;
-  const tax = computeWithholdingTax(taxableIncome);
+  const factor = frequencyFactor(emp.payFrequency);
+  const monthlyEquivGross = earnings.grossPay * factor;
+  const monthlyEquivBasic = earnings.basicPay * factor;
+
+  const monthlySss = computeSSS(monthlyEquivGross);
+  const monthlyPhilhealth = computePhilHealth(monthlyEquivBasic);
+  const monthlyPagibig = computePagibig(monthlyEquivGross);
+  const monthlyTaxable = monthlyEquivGross - monthlySss - monthlyPhilhealth - monthlyPagibig;
+  const monthlyTax = computeWithholdingTax(monthlyTaxable);
+
+  const sss = Math.round(monthlySss / factor);
+  const philhealth = Math.round(monthlyPhilhealth / factor);
+  const pagibig = Math.round(monthlyPagibig / factor);
+  const tax = Math.round(monthlyTax / factor);
 
   document.getElementById("sss").value = sss;
   document.getElementById("philhealth").value = philhealth;
@@ -427,23 +935,35 @@ function autoComputeGovContributions() {
 function calculatePayroll(emp, inputs) {
   const earnings = computeEarnings(emp, inputs);
   const otherTotal = inputs.otherDeductions.reduce((sum, item) => sum + item.amount, 0);
-  const deductions = inputs.sss + inputs.philhealth + inputs.pagibig + inputs.tax + otherTotal;
+  const loanTotal = inputs.loanDeductions.reduce((sum, item) => sum + item.amount, 0);
+  const deductions = inputs.sss + inputs.philhealth + inputs.pagibig + inputs.tax + otherTotal + loanTotal;
   const netPay = earnings.grossPay - deductions;
 
-  return { ...earnings, deductions, otherTotal, netPay };
+  const factor = frequencyFactor(emp.payFrequency);
+  const employerSss = Math.round(computeEmployerSSS(earnings.grossPay * factor) / factor);
+  const employerPhilhealth = inputs.philhealth; // employer matches employee share 2.5%/2.5%
+  const employerPagibig = inputs.pagibig; // employer matches, capped at 200 each
+
+  return { ...earnings, deductions, otherTotal, loanTotal, netPay, employerSss, employerPhilhealth, employerPagibig };
 }
 
 function readPayrollInputs() {
   return {
-    daysWorked: Number(document.getElementById("daysWorked").value) || 0,
-    overtimeHours: Number(document.getElementById("overtimeHours").value) || 0,
-    bonus: Number(document.getElementById("bonus").value) || 0,
+    ...readPremiumInputs(),
     sss: Number(document.getElementById("sss").value) || 0,
     philhealth: Number(document.getElementById("philhealth").value) || 0,
     pagibig: Number(document.getElementById("pagibig").value) || 0,
     tax: Number(document.getElementById("tax").value) || 0,
-    otherDeductions: readOtherDeductions()
+    otherDeductions: readOtherDeductions(),
+    loanDeductions: readLoanDeductions()
   };
+}
+
+function checkPeriodLocked(employeeId, periodStart, periodEnd) {
+  if (!periodStart || !periodEnd) return false;
+  return (companySettings.lockedPeriods || []).some(lock =>
+    periodStart <= lock.to && periodEnd >= lock.from
+  );
 }
 
 function updateLivePreview() {
@@ -455,14 +975,23 @@ function updateLivePreview() {
   const lpGross = document.getElementById("lpGross");
   const lpDeductions = document.getElementById("lpDeductions");
   const lpTax = document.getElementById("lpTax");
+  const lpEmployer = document.getElementById("lpEmployer");
   const lpNet = document.getElementById("lpNet");
   const netWarning = document.getElementById("netWarning");
+  const lockedHint = document.getElementById("lockedPeriodHint");
   if (!lpGross || !lpDeductions || !lpNet) return;
+
+  const periodStart = document.getElementById("periodStart").value;
+  const periodEnd = document.getElementById("periodEnd").value;
+  if (lockedHint) {
+    lockedHint.style.display = (empId && checkPeriodLocked(empId, periodStart, periodEnd)) ? "block" : "none";
+  }
 
   if (!emp) {
     lpGross.textContent = "\u20b10.00";
     lpDeductions.textContent = "\u20b10.00";
     if (lpTax) lpTax.textContent = "\u20b10.00";
+    if (lpEmployer) lpEmployer.textContent = "\u20b10.00";
     lpNet.textContent = "\u20b10.00";
     if (netWarning) netWarning.style.display = "none";
     return;
@@ -474,12 +1003,13 @@ function updateLivePreview() {
   lpGross.textContent = "\u20b1" + money(result.grossPay);
   lpDeductions.textContent = "\u20b1" + money(result.deductions);
   if (lpTax) lpTax.textContent = "\u20b1" + money(inputs.tax);
+  if (lpEmployer) lpEmployer.textContent = "\u20b1" + money(result.employerSss + result.employerPhilhealth + result.employerPagibig);
   lpNet.textContent = "\u20b1" + money(result.netPay);
 
   if (netWarning) netWarning.style.display = result.netPay < 0 ? "block" : "none";
 }
 
-["payEmployee", "daysWorked", "overtimeHours", "bonus", "sss", "philhealth", "pagibig", "tax"].forEach(id => {
+["payEmployee", "daysWorked", "overtimeHours", "restDayHours", "nightDiffHours", "holidayDays", "holidayType", "bonus", "sss", "philhealth", "pagibig", "tax", "periodStart", "periodEnd"].forEach(id => {
   const el = document.getElementById(id);
   if (el) el.addEventListener("input", updateLivePreview);
 });
@@ -509,14 +1039,19 @@ payrollForm.addEventListener("submit", function(e) {
     return;
   }
 
+  if (checkPeriodLocked(empId, periodStart, periodEnd)) {
+    alert("This payroll period is locked. Ask an Admin to unlock it in Settings before running payroll for this employee again.");
+    return;
+  }
+
   const inputs = readPayrollInputs();
 
   if (inputs.daysWorked < 0 || inputs.daysWorked > 31) {
     alert("Days Worked must be between 0 and 31.");
     return;
   }
-  if (inputs.overtimeHours < 0) {
-    alert("Overtime Hours cannot be negative.");
+  if (inputs.overtimeHours < 0 || inputs.restDayHours < 0 || inputs.nightDiffHours < 0 || inputs.holidayDays < 0) {
+    alert("Hours and days cannot be negative.");
     return;
   }
   if (inputs.bonus < 0 || inputs.sss < 0 || inputs.philhealth < 0 || inputs.pagibig < 0) {
@@ -531,6 +1066,18 @@ payrollForm.addEventListener("submit", function(e) {
     if (!proceed) return;
   }
 
+  // Deduct loan balances for whatever was applied
+  inputs.loanDeductions.forEach(item => {
+    const loan = loans.find(l => l.id === item.loanId);
+    if (loan) {
+      loan.balance = Math.max(0, Number((loan.balance - item.amount).toFixed(2)));
+    }
+  });
+
+  // Approval workflow: Payroll Officer submissions start as Pending Approval;
+  // Admin-run payroll is auto-finalized.
+  const initialStatus = (currentUser && currentUser.role === "Payroll Officer") ? "Pending Approval" : "Finalized";
+
   const record = {
     id: Date.now(),
     payslipNo: generatePayslipNumber(payDate),
@@ -543,10 +1090,18 @@ payrollForm.addEventListener("submit", function(e) {
     position: emp.position,
     department: emp.department,
     rate: emp.rate,
+    payFrequency: emp.payFrequency || "Monthly",
     daysWorked: inputs.daysWorked,
     overtimeHours: inputs.overtimeHours,
+    restDayHours: inputs.restDayHours,
+    nightDiffHours: inputs.nightDiffHours,
+    holidayDays: inputs.holidayDays,
+    holidayType: inputs.holidayType,
     basicPay: result.basicPay,
     overtimePay: result.overtimePay,
+    restDayPay: result.restDayPay,
+    nightDiffPay: result.nightDiffPay,
+    holidayPay: result.holidayPay,
     bonus: inputs.bonus,
     grossPay: result.grossPay,
     sss: inputs.sss,
@@ -555,22 +1110,28 @@ payrollForm.addEventListener("submit", function(e) {
     tax: inputs.tax,
     otherDeductions: inputs.otherDeductions,
     otherDeductionsTotal: result.otherTotal,
+    loanDeductions: inputs.loanDeductions,
+    loanDeductionsTotal: result.loanTotal,
+    employerSss: result.employerSss,
+    employerPhilhealth: result.employerPhilhealth,
+    employerPagibig: result.employerPagibig,
     deductions: result.deductions,
     netPay: result.netPay,
-    status: "Finalized"
+    status: initialStatus
   };
 
   payrollHistory.unshift(record);
-  addAuditLog("Payroll generated", `${record.payslipNo} - ${record.employee} (Net: \u20b1${money(record.netPay)})`);
+  addAuditLog("Payroll generated", `${record.payslipNo} - ${record.employee} (${initialStatus}, Net: \u20b1${money(record.netPay)})`);
   saveData();
   renderPayslip(record);
   renderHistory();
+  renderLoansTable();
   updateDashboard();
   updateLivePreview();
 });
 
 function money(value) {
-  return Number(value).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return Number(value || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 function formatDate(value) {
@@ -583,8 +1144,16 @@ function formatDate(value) {
 function renderPayslip(data, targetId) {
   targetId = targetId || "payslipOutput";
   const otherLines = (data.otherDeductions || []).map(item => `
-    <div class="payslip-line deduction"><span>${item.label}</span><strong>-&#8369;${money(item.amount)}</strong></div>
+    <div class="payslip-line deduction"><span>${escapeHtml(item.label)}</span><strong>-&#8369;${money(item.amount)}</strong></div>
   `).join("");
+  const loanLines = (data.loanDeductions || []).map(item => `
+    <div class="payslip-line deduction"><span>${escapeHtml(item.label)} (loan)</span><strong>-&#8369;${money(item.amount)}</strong></div>
+  `).join("");
+  const premiumLines = `
+    ${data.restDayPay ? `<div class="payslip-line"><span>Rest Day Pay</span><strong>&#8369;${money(data.restDayPay)}</strong></div>` : ""}
+    ${data.nightDiffPay ? `<div class="payslip-line"><span>Night Differential</span><strong>&#8369;${money(data.nightDiffPay)}</strong></div>` : ""}
+    ${data.holidayPay ? `<div class="payslip-line"><span>Holiday Pay (${escapeHtml(data.holidayType || "")})</span><strong>&#8369;${money(data.holidayPay)}</strong></div>` : ""}
+  `;
 
   document.getElementById(targetId).innerHTML = `
     <div class="payslip-doc">
@@ -592,31 +1161,33 @@ function renderPayslip(data, targetId) {
         <div class="company">
           <div class="logo">PW</div>
           <div>
-            <h3>${companySettings.name || "PayWise Payroll"}</h3>
-            <p>${companySettings.address || "Official Employee Payslip"}</p>
+            <h3>${escapeHtml(companySettings.name || "PayWise Payroll")}</h3>
+            <p>${escapeHtml(companySettings.address || "Official Employee Payslip")}</p>
           </div>
         </div>
         <div class="period">
           <div>Pay Period</div>
           <strong>${formatDate(data.periodStart)} - ${formatDate(data.periodEnd)}</strong>
           <div style="margin-top:4px;">Pay Date: ${formatDate(data.payDate)}</div>
-          <div class="payslip-no" style="margin-top:4px;">${data.payslipNo || ""}</div>
+          <div class="payslip-no" style="margin-top:4px;">${escapeHtml(data.payslipNo || "")}</div>
         </div>
       </div>
 
       <div class="payslip-meta">
-        <div><span>Employee ID</span>${data.empCode || "-"}</div>
-        <div><span>Employee</span>${data.employee}</div>
-        <div><span>Position</span>${data.position}</div>
-        <div><span>Department</span>${data.department}</div>
+        <div><span>Employee ID</span>${escapeHtml(data.empCode || "-")}</div>
+        <div><span>Employee</span>${escapeHtml(data.employee)}</div>
+        <div><span>Position</span>${escapeHtml(data.position)}</div>
+        <div><span>Department</span>${escapeHtml(data.department)}</div>
         <div><span>Daily Rate</span>&#8369;${money(data.rate)}</div>
-        <div><span>Status</span><span class="status-badge" data-status="${data.status}">${data.status}</span></div>
+        <div><span>Pay Frequency</span>${escapeHtml(data.payFrequency || "Monthly")}</div>
+        <div><span>Status</span><span class="status-badge" data-status="${escapeHtml(data.status)}">${escapeHtml(data.status)}</span></div>
       </div>
 
       <p class="payslip-section-label">Earnings</p>
       <div class="payslip-line"><span>Days Worked</span><strong>${data.daysWorked}</strong></div>
       <div class="payslip-line"><span>Basic Pay</span><strong>&#8369;${money(data.basicPay)}</strong></div>
       <div class="payslip-line"><span>Overtime Pay</span><strong>&#8369;${money(data.overtimePay)}</strong></div>
+      ${premiumLines}
       <div class="payslip-line"><span>Bonus / Allowance</span><strong>&#8369;${money(data.bonus)}</strong></div>
       <div class="payslip-line total"><span>Gross Pay</span><strong>&#8369;${money(data.grossPay)}</strong></div>
 
@@ -625,12 +1196,52 @@ function renderPayslip(data, targetId) {
       <div class="payslip-line deduction"><span>PhilHealth</span><strong>-&#8369;${money(data.philhealth)}</strong></div>
       <div class="payslip-line deduction"><span>Pag-IBIG</span><strong>-&#8369;${money(data.pagibig)}</strong></div>
       <div class="payslip-line deduction"><span>Withholding Tax</span><strong>-&#8369;${money(data.tax || 0)}</strong></div>
+      ${loanLines}
       ${otherLines}
       <div class="payslip-line total deduction"><span>Total Deductions</span><strong>-&#8369;${money(data.deductions)}</strong></div>
 
       <div class="net-pay"><span>NET PAY</span><span>&#8369;${money(data.netPay)}</span></div>
     </div>
   `;
+
+  const emailBtn = document.getElementById("emailPayslipBtn");
+  if (emailBtn) {
+    emailBtn.style.display = "inline-flex";
+    emailBtn.dataset.recordId = data.id;
+  }
+}
+
+/* ---------- Email payslip (opens default mail client with a prefilled summary) ---------- */
+
+function emailPayslip() {
+  const btn = document.getElementById("emailPayslipBtn");
+  const recordId = btn ? Number(btn.dataset.recordId) : null;
+  const rec = payrollHistory.find(r => r.id === recordId);
+  if (!rec) {
+    alert("Generate a payslip first.");
+    return;
+  }
+  const emp = employees.find(e => e.empCode === rec.empCode);
+  const to = emp && emp.email ? emp.email : "";
+  if (!to) {
+    if (!confirm("This employee has no email on file. Compose the email anyway (you can fill in the address)?")) return;
+  }
+  const subject = `Payslip ${rec.payslipNo} - ${formatDate(rec.periodStart)} to ${formatDate(rec.periodEnd)}`;
+  const body = [
+    `Payslip: ${rec.payslipNo}`,
+    `Employee: ${rec.employee} (${rec.empCode})`,
+    `Period: ${formatDate(rec.periodStart)} - ${formatDate(rec.periodEnd)}`,
+    `Pay Date: ${formatDate(rec.payDate)}`,
+    ``,
+    `Gross Pay: PHP ${money(rec.grossPay)}`,
+    `Total Deductions: PHP ${money(rec.deductions)}`,
+    `NET PAY: PHP ${money(rec.netPay)}`,
+    ``,
+    `This is an automated summary from PayWise Payroll. For the full itemized payslip, please refer to the printed copy.`
+  ].join("\n");
+  const mailto = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  window.location.href = mailto;
+  addAuditLog("Payslip emailed", `${rec.payslipNo} - ${rec.employee}`);
 }
 
 /* ---------- History ---------- */
@@ -638,7 +1249,17 @@ function renderPayslip(data, targetId) {
 function setPayrollStatus(id, status) {
   const rec = payrollHistory.find(r => r.id === id);
   if (!rec) return;
+
+  if (status === "Finalized" && currentUser && currentUser.role !== "Admin") {
+    alert("Only an Admin can approve a payroll run.");
+    return;
+  }
+  if (status === "Paid" && rec.status !== "Finalized") {
+    alert("This payroll run must be Approved (Finalized) before it can be marked Paid.");
+    return;
+  }
   if (status === "Cancelled" && !confirm("Void this payroll record? It will be kept for audit purposes but marked as cancelled.")) return;
+
   const prevStatus = rec.status;
   rec.status = status;
   addAuditLog("Payroll status changed", `${rec.payslipNo || rec.id} - ${rec.employee}: ${prevStatus} \u2192 ${status}`);
@@ -671,9 +1292,16 @@ function renderHistory() {
     return;
   }
 
+  const isAdmin = currentUser && currentUser.role === "Admin";
+
   table.innerHTML = filtered.map(item => {
     let actions = `<button class="action-btn view" onclick="viewPayslip(${item.id})">View</button>`;
-    if (item.status === "Finalized") {
+    if (item.status === "Pending Approval") {
+      if (isAdmin) {
+        actions += `<button class="action-btn approve-btn" onclick="setPayrollStatus(${item.id}, 'Finalized')">Approve</button>`;
+      }
+      actions += `<button class="action-btn void-btn" onclick="setPayrollStatus(${item.id}, 'Cancelled')">Void</button>`;
+    } else if (item.status === "Finalized") {
       actions += `<button class="action-btn pay-btn" onclick="setPayrollStatus(${item.id}, 'Paid')">Mark Paid</button>`;
       actions += `<button class="action-btn void-btn" onclick="setPayrollStatus(${item.id}, 'Cancelled')">Void</button>`;
     } else if (item.status === "Paid") {
@@ -684,15 +1312,15 @@ function renderHistory() {
 
     return `
     <tr>
-      <td class="payslip-no">${item.payslipNo || "-"}</td>
+      <td class="payslip-no">${escapeHtml(item.payslipNo || "-")}</td>
       <td>${formatDate(item.periodStart)} - ${formatDate(item.periodEnd)}</td>
       <td>${formatDate(item.payDate)}</td>
-      <td>${item.employee}</td>
-      <td><span class="dept-badge" data-dept="${item.department}">${item.department}</span></td>
+      <td>${escapeHtml(item.employee)}</td>
+      <td><span class="dept-badge" data-dept="${escapeHtml(item.department)}">${escapeHtml(item.department)}</span></td>
       <td>&#8369;${money(item.grossPay)}</td>
       <td>&#8369;${money(item.deductions)}</td>
       <td><strong>&#8369;${money(item.netPay)}</strong></td>
-      <td><span class="status-badge" data-status="${item.status}">${item.status}</span></td>
+      <td><span class="status-badge" data-status="${escapeHtml(item.status)}">${escapeHtml(item.status)}</span></td>
       <td>${actions}</td>
     </tr>
   `;
@@ -720,6 +1348,8 @@ function clearHistory() {
       <span class="muted small">Fill in the form and click Generate Payslip.</span>
     </div>
   `;
+  const emailBtn = document.getElementById("emailPayslipBtn");
+  if (emailBtn) emailBtn.style.display = "none";
 }
 
 function printPayslip() {
@@ -739,16 +1369,16 @@ function renderRecentTransactions() {
 
   el.innerHTML = payrollHistory.slice(0, 5).map(item => `
     <tr>
-      <td>${item.employee}</td>
+      <td>${escapeHtml(item.employee)}</td>
       <td>${formatDate(item.periodStart)} - ${formatDate(item.periodEnd)}</td>
       <td><strong>&#8369;${money(item.netPay)}</strong></td>
-      <td><span class="status-badge" data-status="${item.status}">${item.status}</span></td>
+      <td><span class="status-badge" data-status="${escapeHtml(item.status)}">${escapeHtml(item.status)}</span></td>
     </tr>
   `).join("");
 }
 
 function updateDashboard() {
-  const activeRecords = payrollHistory.filter(item => item.status !== "Cancelled");
+  const activeRecords = payrollHistory.filter(item => item.status !== "Cancelled" && item.status !== "Pending Approval");
   const totalGross = activeRecords.reduce((sum, item) => sum + item.grossPay, 0);
   const totalDeductions = activeRecords.reduce((sum, item) => sum + item.deductions, 0);
   const totalNet = activeRecords.reduce((sum, item) => sum + item.netPay, 0);
@@ -767,16 +1397,20 @@ function updateToday() {
 
 /* ---------- Reports ---------- */
 
-function renderReports() {
+function getReportFiltered() {
   const dateFrom = document.getElementById("reportDateFrom") ? document.getElementById("reportDateFrom").value : "";
   const dateTo = document.getElementById("reportDateTo") ? document.getElementById("reportDateTo").value : "";
 
-  const filtered = payrollHistory.filter(item => {
-    if (item.status === "Cancelled") return false;
+  return payrollHistory.filter(item => {
+    if (item.status === "Cancelled" || item.status === "Pending Approval") return false;
     const matchesFrom = !dateFrom || (item.payDate && item.payDate >= dateFrom);
     const matchesTo = !dateTo || (item.payDate && item.payDate <= dateTo);
     return matchesFrom && matchesTo;
   });
+}
+
+function renderReports() {
+  const filtered = getReportFiltered();
 
   const totalGross = filtered.reduce((sum, item) => sum + item.grossPay, 0);
   const totalDeductions = filtered.reduce((sum, item) => sum + item.deductions, 0);
@@ -817,7 +1451,7 @@ function renderReports() {
   } else {
     deptTable.innerHTML = depts.map(dept => `
       <tr>
-        <td><span class="dept-badge" data-dept="${dept}">${dept}</span></td>
+        <td><span class="dept-badge" data-dept="${escapeHtml(dept)}">${escapeHtml(dept)}</span></td>
         <td>${deptMap[dept].runs}</td>
         <td>&#8369;${money(deptMap[dept].gross)}</td>
         <td>&#8369;${money(deptMap[dept].deductions)}</td>
@@ -825,6 +1459,30 @@ function renderReports() {
       </tr>
     `).join("");
   }
+}
+
+function renderEmployerContributions() {
+  const cards = document.getElementById("employerContribCards");
+  if (!cards) return;
+  const filtered = getReportFiltered();
+  const employerSss = filtered.reduce((sum, item) => sum + (item.employerSss || 0), 0);
+  const employerPhilhealth = filtered.reduce((sum, item) => sum + (item.employerPhilhealth || 0), 0);
+  const employerPagibig = filtered.reduce((sum, item) => sum + (item.employerPagibig || 0), 0);
+
+  cards.innerHTML = `
+    <div class="stat-card" data-accent="info">
+      <span>Employer SSS Share</span>
+      <h2>&#8369;${money(employerSss)}</h2>
+    </div>
+    <div class="stat-card" data-accent="gold">
+      <span>Employer PhilHealth Share</span>
+      <h2>&#8369;${money(employerPhilhealth)}</h2>
+    </div>
+    <div class="stat-card" data-accent="danger">
+      <span>Employer Pag-IBIG Share</span>
+      <h2>&#8369;${money(employerPagibig)}</h2>
+    </div>
+  `;
 }
 
 /* ---------- Settings ---------- */
@@ -843,13 +1501,16 @@ function loadSettingsIntoForm() {
 
 document.getElementById("companySettingsForm").addEventListener("submit", function(e) {
   e.preventDefault();
-  companySettings = {
-    name: document.getElementById("setCompanyName").value.trim() || "PayWise Payroll",
-    address: document.getElementById("setCompanyAddress").value.trim(),
-    contact: document.getElementById("setCompanyContact").value.trim(),
-    email: document.getElementById("setCompanyEmail").value.trim(),
-    tin: document.getElementById("setCompanyTin").value.trim()
-  };
+  const emailVal = document.getElementById("setCompanyEmail").value.trim();
+  if (emailVal && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailVal)) {
+    alert("Please enter a valid company email, or leave it blank.");
+    return;
+  }
+  companySettings.name = document.getElementById("setCompanyName").value.trim() || "PayWise Payroll";
+  companySettings.address = document.getElementById("setCompanyAddress").value.trim();
+  companySettings.contact = document.getElementById("setCompanyContact").value.trim();
+  companySettings.email = emailVal;
+  companySettings.tin = document.getElementById("setCompanyTin").value.trim();
   addAuditLog("Company settings updated", companySettings.name);
   saveData();
   alert("Company information saved.");
@@ -882,6 +1543,61 @@ function applyDeductionDefaultsToForm() {
   if (pagibigEl && !pagibigEl.value) pagibigEl.value = deductionDefaults.pagibig;
 }
 
+/* ---------- Payroll period locking ---------- */
+
+function renderLockedPeriods() {
+  const table = document.getElementById("lockedPeriodsTable");
+  if (!table) return;
+  const locks = companySettings.lockedPeriods || [];
+  if (locks.length === 0) {
+    table.innerHTML = `<tr><td colspan="3" class="empty-row">No locked periods.</td></tr>`;
+    return;
+  }
+  table.innerHTML = locks.map((lock, idx) => `
+    <tr>
+      <td>${formatDate(lock.from)}</td>
+      <td>${formatDate(lock.to)}</td>
+      <td><button class="action-btn delete" onclick="unlockPeriod(${idx})">Unlock</button></td>
+    </tr>
+  `).join("");
+}
+
+function unlockPeriod(index) {
+  if (currentUser && currentUser.role !== "Admin") {
+    alert("Only an Admin can unlock a payroll period.");
+    return;
+  }
+  if (!confirm("Unlock this payroll period?")) return;
+  const lock = companySettings.lockedPeriods[index];
+  companySettings.lockedPeriods.splice(index, 1);
+  addAuditLog("Payroll period unlocked", lock ? `${lock.from} to ${lock.to}` : "");
+  saveData();
+  renderLockedPeriods();
+}
+
+const lockPeriodForm = document.getElementById("lockPeriodForm");
+if (lockPeriodForm) {
+  lockPeriodForm.addEventListener("submit", function(e) {
+    e.preventDefault();
+    if (currentUser && currentUser.role !== "Admin") {
+      alert("Only an Admin can lock a payroll period.");
+      return;
+    }
+    const from = document.getElementById("lockPeriodStart").value;
+    const to = document.getElementById("lockPeriodEnd").value;
+    if (!from || !to) return;
+    if (new Date(to) < new Date(from)) {
+      alert("End date cannot be earlier than start date.");
+      return;
+    }
+    companySettings.lockedPeriods.push({ from, to });
+    addAuditLog("Payroll period locked", `${from} to ${to}`);
+    saveData();
+    lockPeriodForm.reset();
+    renderLockedPeriods();
+  });
+}
+
 /* ---------- Backup & restore ---------- */
 
 function downloadBackup() {
@@ -895,6 +1611,8 @@ function downloadBackup() {
     attendanceRecords,
     leaveRequests,
     auditLog,
+    loans,
+    recurringDeductions,
     exportedAt: new Date().toISOString()
   };
   addAuditLog("Backup downloaded", "");
@@ -937,13 +1655,20 @@ function restoreBackup(event) {
       attendanceRecords = Array.isArray(data.attendanceRecords) ? data.attendanceRecords : [];
       leaveRequests = Array.isArray(data.leaveRequests) ? data.leaveRequests : [];
       auditLog = Array.isArray(data.auditLog) ? data.auditLog : [];
+      loans = Array.isArray(data.loans) ? data.loans : [];
+      recurringDeductions = Array.isArray(data.recurringDeductions) ? data.recurringDeductions : [];
       migrateData();
       saveData();
+      populateDepartmentSelects();
       renderEmployees();
       renderHistory();
       renderAttendanceTable();
       renderLeaveRequests();
       renderAuditTrail();
+      renderLoansTable();
+      renderRecurringDeductionsTable();
+      renderDepartmentList();
+      renderLockedPeriods();
       updateDashboard();
       loadSettingsIntoForm();
       addAuditLog("Backup restored", file.name);
@@ -966,7 +1691,7 @@ function switchAttendanceTab(tab) {
 function activeEmployeeOptionsHtml(selectedId) {
   const activeEmployees = employees.filter(emp => emp.status === "Active");
   return `<option value="">Select employee</option>` + activeEmployees.map(emp =>
-    `<option value="${emp.id}" ${String(emp.id) === String(selectedId) ? "selected" : ""}>${emp.empCode || ""} - ${emp.name}</option>`
+    `<option value="${emp.id}" ${String(emp.id) === String(selectedId) ? "selected" : ""}>${escapeHtml(emp.empCode || "")} - ${escapeHtml(emp.name)}</option>`
   ).join("");
 }
 
@@ -1005,14 +1730,18 @@ if (attendanceForm) {
     const lateHours = Number(document.getElementById("attLateHours").value) || 0;
     const undertimeHours = Number(document.getElementById("attUndertimeHours").value) || 0;
     const overtimeHours = Number(document.getElementById("attOvertimeHours").value) || 0;
+    const restDayHours = Number(document.getElementById("attRestDayHours").value) || 0;
+    const nightDiffHours = Number(document.getElementById("attNightDiffHours").value) || 0;
+    const holidayDays = Number(document.getElementById("attHolidayDays").value) || 0;
+    const holidayType = document.getElementById("attHolidayType").value;
     const leaveDays = Number(document.getElementById("attLeaveDays").value) || 0;
 
     if (daysPresent < 0 || daysAbsent < 0 || daysPresent + daysAbsent > 31) {
       alert("Days Present and Days Absent must be non-negative and add up to 31 or fewer.");
       return;
     }
-    if (lateHours < 0 || undertimeHours < 0 || overtimeHours < 0) {
-      alert("Hours cannot be negative.");
+    if (lateHours < 0 || undertimeHours < 0 || overtimeHours < 0 || restDayHours < 0 || nightDiffHours < 0 || holidayDays < 0) {
+      alert("Hours and days cannot be negative.");
       return;
     }
 
@@ -1028,6 +1757,10 @@ if (attendanceForm) {
       lateHours,
       undertimeHours,
       overtimeHours,
+      restDayHours,
+      nightDiffHours,
+      holidayDays,
+      holidayType,
       leaveDays,
       remarks: document.getElementById("attRemarks").value.trim()
     };
@@ -1047,6 +1780,10 @@ function resetAttendanceForm() {
   document.getElementById("attLateHours").value = 0;
   document.getElementById("attUndertimeHours").value = 0;
   document.getElementById("attOvertimeHours").value = 0;
+  document.getElementById("attRestDayHours").value = 0;
+  document.getElementById("attNightDiffHours").value = 0;
+  document.getElementById("attHolidayDays").value = 0;
+  document.getElementById("attHolidayType").value = "None";
   document.getElementById("attLeaveDays").value = 0;
 }
 
@@ -1064,17 +1801,18 @@ function renderAttendanceTable() {
   if (!table) return;
 
   if (attendanceRecords.length === 0) {
-    table.innerHTML = `<tr><td colspan="6" class="empty-row">No attendance records yet.</td></tr>`;
+    table.innerHTML = `<tr><td colspan="7" class="empty-row">No attendance records yet.</td></tr>`;
     return;
   }
 
   table.innerHTML = attendanceRecords.map(rec => `
     <tr>
-      <td>${rec.employeeName}</td>
+      <td>${escapeHtml(rec.employeeName)}</td>
       <td>${formatDate(rec.periodStart)} - ${formatDate(rec.periodEnd)}</td>
       <td>${rec.daysPresent}</td>
       <td>${rec.daysAbsent}</td>
       <td>${rec.lateHours} / ${rec.undertimeHours} / ${rec.overtimeHours}</td>
+      <td>${rec.restDayHours || 0} / ${rec.nightDiffHours || 0} / ${rec.holidayDays || 0}</td>
       <td><button class="action-btn delete" onclick="deleteAttendanceRecord(${rec.id})">Delete</button></td>
     </tr>
   `).join("");
@@ -1104,13 +1842,21 @@ if (leaveForm) {
     }
 
     const days = Math.round((new Date(endDate) - new Date(startDate)) / (1000 * 60 * 60 * 24)) + 1;
+    const leaveType = document.getElementById("leaveType").value;
+
+    if (leaveType === "Vacation Leave" && days > (emp.vlBalance || 0)) {
+      if (!confirm(`This request (${days} day(s)) exceeds the employee's Vacation Leave balance of ${money(emp.vlBalance || 0)}. Submit anyway?`)) return;
+    }
+    if (leaveType === "Sick Leave" && days > (emp.slBalance || 0)) {
+      if (!confirm(`This request (${days} day(s)) exceeds the employee's Sick Leave balance of ${money(emp.slBalance || 0)}. Submit anyway?`)) return;
+    }
 
     const request = {
       id: Date.now(),
       employeeId: emp.id,
       empCode: emp.empCode || "",
       employeeName: emp.name,
-      leaveType: document.getElementById("leaveType").value,
+      leaveType: leaveType,
       startDate,
       endDate,
       days,
@@ -1131,9 +1877,22 @@ function setLeaveStatus(id, status) {
   const req = leaveRequests.find(r => r.id === id);
   if (!req) return;
   req.status = status;
+
+  if (status === "Approved") {
+    const emp = employees.find(e => e.id === req.employeeId);
+    if (emp) {
+      if (req.leaveType === "Vacation Leave") {
+        emp.vlBalance = Math.max(0, Number((emp.vlBalance - req.days).toFixed(2)));
+      } else if (req.leaveType === "Sick Leave") {
+        emp.slBalance = Math.max(0, Number((emp.slBalance - req.days).toFixed(2)));
+      }
+    }
+  }
+
   addAuditLog("Leave " + status.toLowerCase(), `${req.empCode} - ${req.employeeName}: ${req.leaveType}`);
   saveData();
   renderLeaveRequests();
+  renderEmployees();
 }
 
 function renderLeaveRequests() {
@@ -1160,11 +1919,11 @@ function renderLeaveRequests() {
     }
     return `
       <tr>
-        <td>${req.employeeName}</td>
-        <td>${req.leaveType}</td>
+        <td>${escapeHtml(req.employeeName)}</td>
+        <td>${escapeHtml(req.leaveType)}</td>
         <td>${formatDate(req.startDate)} - ${formatDate(req.endDate)}</td>
         <td>${req.days}</td>
-        <td><span class="status-badge" data-status="${req.status}">${req.status}</span></td>
+        <td><span class="status-badge" data-status="${escapeHtml(req.status)}">${escapeHtml(req.status)}</span></td>
         <td>${actions || "-"}</td>
       </tr>
     `;
@@ -1225,6 +1984,10 @@ function loadFromAttendance() {
 
   document.getElementById("daysWorked").value = match.daysPresent;
   document.getElementById("overtimeHours").value = match.overtimeHours;
+  document.getElementById("restDayHours").value = match.restDayHours || 0;
+  document.getElementById("nightDiffHours").value = match.nightDiffHours || 0;
+  document.getElementById("holidayDays").value = match.holidayDays || 0;
+  document.getElementById("holidayType").value = match.holidayType || "None";
   if (!periodStart) document.getElementById("periodStart").value = match.periodStart;
   if (!periodEnd) document.getElementById("periodEnd").value = match.periodEnd;
 
@@ -1244,9 +2007,9 @@ function renderAuditTrail() {
 
   table.innerHTML = auditLog.map(entry => `
     <tr>
-      <td>${entry.timestamp}</td>
-      <td>${entry.action}</td>
-      <td>${entry.details || "-"}</td>
+      <td>${escapeHtml(entry.timestamp)}</td>
+      <td>${escapeHtml(entry.action)}</td>
+      <td>${escapeHtml(entry.details || "-")}</td>
     </tr>
   `).join("");
 }
@@ -1277,6 +2040,7 @@ function onLoginSuccess() {
 
   renderUsersTable();
   refreshUserEmployeeDropdown();
+  resetInactivityTimer();
 }
 
 const loginForm = document.getElementById("loginForm");
@@ -1320,6 +2084,24 @@ function tryAutoLogin() {
   return true;
 }
 
+/* ---------- Session inactivity auto-logout (security improvement) ---------- */
+
+function resetInactivityTimer() {
+  if (!currentUser) return;
+  if (inactivityTimer) clearTimeout(inactivityTimer);
+  inactivityTimer = setTimeout(() => {
+    if (!currentUser) return;
+    addAuditLog("Session timed out", currentUser.username);
+    localStorage.removeItem("currentUserId");
+    alert("You've been signed out due to inactivity.");
+    location.reload();
+  }, INACTIVITY_LIMIT_MS);
+}
+
+["click", "keydown", "mousemove", "touchstart"].forEach(evt => {
+  document.addEventListener(evt, () => { if (currentUser) resetInactivityTimer(); }, { passive: true });
+});
+
 /* ---------- Users management ---------- */
 
 function toggleUserEmployeeLink() {
@@ -1331,7 +2113,7 @@ function toggleUserEmployeeLink() {
 function refreshUserEmployeeDropdown() {
   const select = document.getElementById("newUserEmployee");
   if (!select) return;
-  select.innerHTML = employees.map(emp => `<option value="${emp.id}">${emp.empCode || ""} - ${emp.name}</option>`).join("");
+  select.innerHTML = employees.map(emp => `<option value="${emp.id}">${escapeHtml(emp.empCode || "")} - ${escapeHtml(emp.name)}</option>`).join("");
 }
 
 const userForm = document.getElementById("userForm");
@@ -1346,6 +2128,10 @@ if (userForm) {
 
     if (!username || !password) {
       alert("Username and password are required.");
+      return;
+    }
+    if (password.length < 8) {
+      alert("Password must be at least 8 characters.");
       return;
     }
     if (users.some(u => u.username.toLowerCase() === username.toLowerCase())) {
@@ -1393,9 +2179,9 @@ function renderUsersTable() {
     const linkedEmp = u.employeeId ? employees.find(emp => emp.id === u.employeeId) : null;
     return `
       <tr>
-        <td>${u.username}</td>
-        <td><span class="status-badge" data-status="${u.role === 'Admin' ? 'Active' : (u.role === 'Payroll Officer' ? 'Finalized' : 'Pending')}">${u.role}</span></td>
-        <td>${linkedEmp ? linkedEmp.name : "-"}</td>
+        <td>${escapeHtml(u.username)}</td>
+        <td><span class="status-badge" data-status="${u.role === 'Admin' ? 'Active' : (u.role === 'Payroll Officer' ? 'Finalized' : 'Pending')}">${escapeHtml(u.role)}</span></td>
+        <td>${linkedEmp ? escapeHtml(linkedEmp.name) : "-"}</td>
         <td><button class="action-btn delete" onclick="deleteUser(${u.id})">Delete</button></td>
       </tr>
     `;
@@ -1419,17 +2205,21 @@ function renderMyPayslips() {
     profilePanel.innerHTML = `
       <h2>My Profile</h2>
       <div class="profile-grid">
-        <div><span>Employee ID</span><strong>${emp.empCode || "-"}</strong></div>
-        <div><span>Name</span><strong>${emp.name}</strong></div>
-        <div><span>Position</span><strong>${emp.position}</strong></div>
-        <div><span>Department</span><strong>${emp.department}</strong></div>
-        <div><span>Status</span><span class="status-badge" data-status="${emp.status}">${emp.status}</span></div>
+        <div><span>Employee ID</span><strong>${escapeHtml(emp.empCode || "-")}</strong></div>
+        <div><span>Name</span><strong>${escapeHtml(emp.name)}</strong></div>
+        <div><span>Position</span><strong>${escapeHtml(emp.position)}</strong></div>
+        <div><span>Department</span><strong>${escapeHtml(emp.department)}</strong></div>
+        <div><span>Status</span><span class="status-badge" data-status="${escapeHtml(emp.status)}">${escapeHtml(emp.status)}</span></div>
         <div><span>Date Hired</span><strong>${formatDate(emp.dateHired)}</strong></div>
+        <div><span>Employment Type</span><strong>${escapeHtml(emp.employmentType || "-")}</strong></div>
+        <div><span>Pay Frequency</span><strong>${escapeHtml(emp.payFrequency || "-")}</strong></div>
+        <div><span>Vacation Leave Balance</span><strong>${money(emp.vlBalance || 0)}</strong></div>
+        <div><span>Sick Leave Balance</span><strong>${money(emp.slBalance || 0)}</strong></div>
       </div>
     `;
   }
 
-  const myRecords = payrollHistory.filter(rec => rec.empCode && rec.empCode === emp.empCode);
+  const myRecords = payrollHistory.filter(rec => rec.empCode && rec.empCode === emp.empCode && rec.status !== "Pending Approval");
 
   if (table) {
     if (myRecords.length === 0) {
@@ -1437,11 +2227,11 @@ function renderMyPayslips() {
     } else {
       table.innerHTML = myRecords.map(rec => `
         <tr>
-          <td class="payslip-no">${rec.payslipNo || "-"}</td>
+          <td class="payslip-no">${escapeHtml(rec.payslipNo || "-")}</td>
           <td>${formatDate(rec.periodStart)} - ${formatDate(rec.periodEnd)}</td>
           <td>${formatDate(rec.payDate)}</td>
           <td><strong>&#8369;${money(rec.netPay)}</strong></td>
-          <td><span class="status-badge" data-status="${rec.status}">${rec.status}</span></td>
+          <td><span class="status-badge" data-status="${escapeHtml(rec.status)}">${escapeHtml(rec.status)}</span></td>
           <td><button class="action-btn view" onclick="viewMyPayslip(${rec.id})">View</button></td>
         </tr>
       `).join("");
@@ -1507,12 +2297,29 @@ function exportHistoryCSV() {
   addAuditLog("Exported payroll history CSV", `${rows.length} record(s)`);
 }
 
+function exportBankFileCSV() {
+  const filtered = getFilteredHistory().filter(item => item.status === "Finalized" || item.status === "Paid");
+  const rows = filtered.map(item => {
+    const emp = employees.find(e => e.empCode === item.empCode);
+    return [
+      item.empCode,
+      item.employee,
+      emp ? (emp.bankName || "") : "",
+      emp ? (emp.bankAccount || "") : "",
+      item.netPay.toFixed(2)
+    ];
+  });
+  const headers = ["Employee ID", "Employee Name", "Bank Name", "Account Number", "Net Pay"];
+  downloadCSV("bank-payroll-file.csv", headers, rows);
+  addAuditLog("Exported bank payroll file", `${rows.length} record(s)`);
+}
+
 function getFilteredDeptReport() {
   const dateFrom = document.getElementById("reportDateFrom") ? document.getElementById("reportDateFrom").value : "";
   const dateTo = document.getElementById("reportDateTo") ? document.getElementById("reportDateTo").value : "";
 
   const filtered = payrollHistory.filter(item => {
-    if (item.status === "Cancelled") return false;
+    if (item.status === "Cancelled" || item.status === "Pending Approval") return false;
     const matchesFrom = !dateFrom || (item.payDate && item.payDate >= dateFrom);
     const matchesTo = !dateTo || (item.payDate && item.payDate <= dateTo);
     return matchesFrom && matchesTo;
@@ -1548,6 +2355,7 @@ function printReports() {
 
 window.addEventListener("afterprint", () => {
   document.body.classList.remove("print-reports-mode");
+  document.body.classList.remove("print-bir-mode");
 });
 
 /* ---------- 13th Month Pay & Withholding Tax Summary ---------- */
@@ -1556,7 +2364,7 @@ function populateThirteenthEmployeeDropdown() {
   const select = document.getElementById("thirteenthEmployee");
   if (!select) return;
   const current = select.value;
-  select.innerHTML = employees.map(emp => `<option value="${emp.empCode}">${emp.empCode || ""} - ${emp.name}</option>`).join("");
+  select.innerHTML = employees.map(emp => `<option value="${emp.empCode}">${escapeHtml(emp.empCode || "")} - ${escapeHtml(emp.name)}</option>`).join("");
   if (current) select.value = current;
 
   const yearEl = document.getElementById("thirteenthYear");
@@ -1576,7 +2384,7 @@ function calculateThirteenthMonth() {
 
   const records = payrollHistory.filter(rec =>
     rec.empCode === empCode &&
-    rec.status !== "Cancelled" &&
+    rec.status !== "Cancelled" && rec.status !== "Pending Approval" &&
     rec.payDate && new Date(rec.payDate).getFullYear() === year
   );
 
@@ -1586,14 +2394,14 @@ function calculateThirteenthMonth() {
 
   resultEl.innerHTML = `
     <p class="muted">Total basic pay for ${year} (${records.length} payroll run${records.length === 1 ? "" : "s"}): <strong>&#8369;${money(totalBasic)}</strong></p>
-    <p style="margin-top:6px;">${emp ? emp.name : empCode} &mdash; 13th Month Pay: <span class="th-amount">&#8369;${money(thirteenth)}</span></p>
+    <p style="margin-top:6px;">${escapeHtml(emp ? emp.name : empCode)} &mdash; 13th Month Pay: <span class="th-amount">&#8369;${money(thirteenth)}</span></p>
     <p class="muted small" style="margin-top:6px;">13th month pay up to &#8369;90,000/year is non-taxable. Any excess should be added to taxable compensation.</p>
   `;
 }
 
 function getTaxSummaryData(year) {
   const filtered = payrollHistory.filter(rec =>
-    rec.status !== "Cancelled" &&
+    rec.status !== "Cancelled" && rec.status !== "Pending Approval" &&
     rec.payDate && new Date(rec.payDate).getFullYear() === year
   );
 
@@ -1621,7 +2429,7 @@ function renderTaxSummary() {
   const keys = Object.keys(map);
 
   if (keys.length === 0) {
-    table.innerHTML = `<tr><td colspan="7" class="empty-row">No payroll data for ${year}.</td></tr>`;
+    table.innerHTML = `<tr><td colspan="8" class="empty-row">No payroll data for ${year}.</td></tr>`;
     return;
   }
 
@@ -1629,16 +2437,53 @@ function renderTaxSummary() {
     const row = map[key];
     return `
       <tr>
-        <td>${row.empCode || "-"}</td>
-        <td>${row.employee}</td>
+        <td>${escapeHtml(row.empCode || "-")}</td>
+        <td>${escapeHtml(row.employee)}</td>
         <td>&#8369;${money(row.gross)}</td>
         <td>&#8369;${money(row.sss)}</td>
         <td>&#8369;${money(row.philhealth)}</td>
         <td>&#8369;${money(row.pagibig)}</td>
         <td><strong>&#8369;${money(row.tax)}</strong></td>
+        <td><button class="action-btn view" onclick="showBir2316('${escapeHtml(key).replace(/'/g, "\\'")}', ${year})">View 2316</button></td>
       </tr>
     `;
   }).join("");
+}
+
+function showBir2316(empKey, year) {
+  const map = getTaxSummaryData(year);
+  const row = map[empKey];
+  if (!row) return;
+  const emp = employees.find(e => e.empCode === row.empCode) || {};
+  const panel = document.getElementById("bir2316Panel");
+  const content = document.getElementById("bir2316Content");
+  panel.style.display = "block";
+  content.innerHTML = `
+    <div class="bir-doc">
+      <h3>${escapeHtml(companySettings.name || "PayWise Payroll")}</h3>
+      <p class="bir-sub">${escapeHtml(companySettings.address || "")} ${companySettings.tin ? "&middot; TIN: " + escapeHtml(companySettings.tin) : ""}</p>
+      <p class="bir-sub"><strong>Simplified Certificate of Compensation Payment / Tax Withheld (BIR Form 2316 reference) &mdash; Year ${year}</strong></p>
+      <div class="payslip-meta">
+        <div><span>Employee Name</span>${escapeHtml(row.employee)}</div>
+        <div><span>Employee ID</span>${escapeHtml(row.empCode || "-")}</div>
+        <div><span>TIN</span>${escapeHtml(emp.tin || "-")}</div>
+        <div><span>Position</span>${escapeHtml(emp.position || "-")}</div>
+      </div>
+      <p class="payslip-section-label">Compensation Summary</p>
+      <div class="payslip-line"><span>Total Gross Compensation</span><strong>&#8369;${money(row.gross)}</strong></div>
+      <div class="payslip-line deduction"><span>Total SSS Contributions</span><strong>-&#8369;${money(row.sss)}</strong></div>
+      <div class="payslip-line deduction"><span>Total PhilHealth Contributions</span><strong>-&#8369;${money(row.philhealth)}</strong></div>
+      <div class="payslip-line deduction"><span>Total Pag-IBIG Contributions</span><strong>-&#8369;${money(row.pagibig)}</strong></div>
+      <div class="payslip-line total"><span>Total Tax Withheld for the Year</span><strong>&#8369;${money(row.tax)}</strong></div>
+      <p class="muted small" style="margin-top:14px;">This is a simplified, system-generated reference and not an official BIR-accountable form. Use your accredited payroll/accounting system or BIR's official 2316 template for actual filing.</p>
+    </div>
+  `;
+  panel.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function printBir2316() {
+  document.body.classList.add("print-bir-mode");
+  window.print();
 }
 
 function exportTaxSummaryCSV() {
@@ -1656,6 +2501,7 @@ function exportTaxSummaryCSV() {
 /* ---------- Init ---------- */
 
 migrateData();
+populateDepartmentSelects();
 
 const today = new Date().toISOString().slice(0, 10);
 const periodStartEl = document.getElementById("periodStart");
@@ -1673,6 +2519,8 @@ renderHistory();
 renderAttendanceTable();
 renderLeaveRequests();
 renderAuditTrail();
+renderLoansTable();
+renderRecurringDeductionsTable();
 updateDashboard();
 applyDeductionDefaultsToForm();
 updateLivePreview();

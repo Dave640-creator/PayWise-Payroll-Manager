@@ -71,6 +71,7 @@ h1, h2, h3 {
   position: sticky;
   top: 0;
   height: 100vh;
+  overflow-y: auto;
 }
 
 .brand {
@@ -742,6 +743,7 @@ tbody tr:hover {
   border: none;
   border-radius: var(--radius-sm);
   margin-right: 5px;
+  margin-bottom: 4px;
   color: white;
   font-weight: 700;
   font-size: 12px;
@@ -794,6 +796,7 @@ tbody tr:hover {
 .dept-badge[data-dept="Operations"] { background: var(--success-soft); color: var(--success); }
 .dept-badge[data-dept="IT"] { background: var(--violet-soft); color: var(--violet); }
 .dept-badge[data-dept="Finance"] { background: var(--danger-soft); color: var(--danger); }
+.dept-badge:not([data-dept="Admin"]):not([data-dept="Sales"]):not([data-dept="Operations"]):not([data-dept="IT"]):not([data-dept="Finance"]) { background: var(--bg); color: var(--muted); }
 
 .status-badge {
   background: var(--success-soft);
@@ -1098,6 +1101,7 @@ tbody tr:hover {
 .status-badge[data-status="On Leave"] { background: var(--gold-soft); color: var(--gold); }
 .status-badge[data-status="Inactive"] { background: var(--border); color: var(--muted); }
 .status-badge[data-status="Terminated"] { background: var(--danger-soft); color: var(--danger); }
+.status-badge[data-status="Pending Approval"] { background: var(--gold-soft); color: var(--gold); }
 .status-badge[data-status="Finalized"] { background: var(--info-soft); color: var(--info); }
 .status-badge[data-status="Paid"] { background: var(--success-soft); color: var(--success); }
 .status-badge[data-status="Cancelled"] { background: var(--danger-soft); color: var(--danger); text-decoration: line-through; }
@@ -1171,8 +1175,7 @@ tbody tr:hover {
   min-width: 150px;
 }
 
-.filter-bar input[type="date"],
-.filter-bar input[type="number"] {
+.filter-bar input[type="date"] {
   margin-top: 0;
   width: auto;
 }
@@ -1197,6 +1200,10 @@ tbody tr:hover {
 
 .pay-btn {
   background: var(--success);
+}
+
+.approve-btn {
+  background: var(--violet);
 }
 
 /* ---------- Reports ---------- */
@@ -1517,4 +1524,125 @@ input[readonly] {
   font-size: 22px;
   font-weight: 700;
   color: var(--success);
+}
+
+/* ================================================================
+   NEW: Feature-expansion styles (loans, departments, history panel,
+   bank export, BIR form, locked periods, employee detail)
+   ================================================================ */
+
+/* Department management list */
+.dept-manage-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.dept-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 7px 8px 7px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.dept-chip button {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: none;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-weight: 800;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+
+/* Loan / recurring deduction table cells reuse .action-btn / status-badge patterns above */
+
+.status-badge[data-status="Ongoing"] { background: var(--info-soft); color: var(--info); }
+.status-badge[data-status="Paid Off"] { background: var(--success-soft); color: var(--success); }
+
+/* Employee detail panel (salary/employment history) */
+#employeeDetailPanel .tab-bar {
+  margin-bottom: 14px;
+}
+
+/* Loan deduction rows shown inside Run Payroll */
+.loan-ded-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 9px 12px;
+  margin-top: 8px;
+  font-size: 12.5px;
+}
+
+.loan-ded-row strong {
+  font-family: var(--font-mono);
+  color: var(--danger);
+}
+
+/* BIR 2316 simplified certificate */
+.bir-doc {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 22px;
+}
+
+.bir-doc h3 {
+  margin: 0 0 2px;
+  font-size: 15px;
+}
+
+.bir-doc .bir-sub {
+  margin: 0 0 16px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.bir-doc .payslip-meta {
+  margin-bottom: 10px;
+}
+
+@media print {
+  body.print-bir-mode * { visibility: hidden; }
+  body.print-bir-mode #bir2316Panel,
+  body.print-bir-mode #bir2316Panel * { visibility: visible; }
+  body.print-bir-mode #bir2316Panel {
+    position: absolute; left: 0; top: 0; width: 100%; box-shadow: none; border: none;
+  }
+  body.print-bir-mode #bir2316Panel .table-head button { display: none; }
+}
+
+/* Locked period notice + table */
+#lockedPeriodsTable td:nth-child(3) button {
+  margin-right: 0;
+}
+
+/* Session timeout banner */
+.session-banner {
+  position: fixed;
+  bottom: 18px;
+  right: 18px;
+  z-index: 60;
+  background: var(--ink);
+  color: white;
+  padding: 12px 18px;
+  border-radius: var(--radius-md);
+  font-size: 12.5px;
+  box-shadow: var(--shadow);
+  max-width: 280px;
 }
