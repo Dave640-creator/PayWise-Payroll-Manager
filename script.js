@@ -1,4 +1,4 @@
-/* ---------- Data ---------- */
+﻿/* ---------- Data ---------- */
 
 let employees = JSON.parse(localStorage.getItem("employees")) || [
   { id: 1, name: "Maria Santos", position: "Cashier", department: "Sales", rate: 550 },
@@ -15,7 +15,20 @@ let companySettings = JSON.parse(localStorage.getItem("companySettings")) || {
   email: "",
   tin: "",
   departments: ["Admin", "Sales", "Operations", "IT", "Finance"],
-  lockedPeriods: []
+  lockedPeriods: [],
+  dataVersion: 3,
+  bankExports: [],
+  holidays: [],
+  payrollRules: {
+    overtimeMultiplier: 1.25,
+    restDayMultiplier: 1.30,
+    nightDiffMultiplier: 0.10,
+    regularHolidayMultiplier: 2.0,
+    specialHolidayMultiplier: 1.30,
+    standardHoursPerDay: 8
+  },
+  makerChecker: false,
+  gov: {}
 };
 
 let deductionDefaults = JSON.parse(localStorage.getItem("deductionDefaults")) || {
@@ -33,13 +46,11 @@ let leaveRequests = JSON.parse(localStorage.getItem("leaveRequests")) || [];
 let auditLog = JSON.parse(localStorage.getItem("auditLog")) || [];
 
 let loans = JSON.parse(localStorage.getItem("loans")) || [];
+let loanTransactions = JSON.parse(localStorage.getItem("loanTransactions")) || [];
+let payrollPeriods = JSON.parse(localStorage.getItem("payrollPeriods")) || [];
 let recurringDeductions = JSON.parse(localStorage.getItem("recurringDeductions")) || [];
 
-let users = JSON.parse(localStorage.getItem("users")) || [
-  { id: 1, username: "admin", password: "admin123", role: "Admin", employeeId: null },
-  { id: 2, username: "officer", password: "officer123", role: "Payroll Officer", employeeId: null },
-  { id: 3, username: "employee", password: "employee123", role: "Employee", employeeId: 1 }
-];
+let users = JSON.parse(localStorage.getItem("users")) || [];
 
 let currentUser = null;
 let currentDetailEmployeeId = null;
@@ -90,6 +101,8 @@ function migrateData() {
     if (emp.contact === undefined) { emp.contact = ""; changed = true; }
     if (emp.employmentType === undefined) { emp.employmentType = "Regular"; changed = true; }
     if (emp.payFrequency === undefined) { emp.payFrequency = "Monthly"; changed = true; }
+    if (emp.payType === undefined) { emp.payType = "Daily"; changed = true; }
+    if (emp.rateEffectiveDate === undefined) { emp.rateEffectiveDate = ""; changed = true; }
     if (emp.birthdate === undefined) { emp.birthdate = ""; changed = true; }
     if (emp.email === undefined) { emp.email = ""; changed = true; }
     if (emp.address === undefined) { emp.address = ""; changed = true; }
@@ -134,6 +147,50 @@ function migrateData() {
   if (!Array.isArray(loans)) { loans = []; changed = true; }
   if (!Array.isArray(recurringDeductions)) { recurringDeductions = []; changed = true; }
 
+  /* Attendance: split paid / unpaid leave (legacy records treat all leave as paid for continuity Ã¢â‚¬â€ adjust explicitly if needed) */
+  attendanceRecords.forEach(rec => {
+    if (rec.paidLeaveDays === undefined) { rec.paidLeaveDays = Number(rec.leaveDays) || 0; changed = true; }
+    if (rec.unpaidLeaveDays === undefined) { rec.unpaidLeaveDays = 0; changed = true; }
+  });
+
+  /* Government configuration defaults (effective-dated, table-driven) */
+  if (!companySettings.gov || typeof companySettings.gov !== "object") { companySettings.gov = {}; changed = true; }
+  if (!companySettings.payrollRules) { companySettings.payrollRules = { overtimeMultiplier: 1.25, restDayMultiplier: 1.30, nightDiffMultiplier: 0.10, regularHolidayMultiplier: 2.0, specialHolidayMultiplier: 1.30, standardHoursPerDay: 8 }; changed = true; }
+  if (!Array.isArray(companySettings.holidays)) { companySettings.holidays = []; changed = true; }
+  if (!Array.isArray(companySettings.bankExports)) { companySettings.bankExports = []; changed = true; }
+  ensureGovDefaults();
+
+  /* Payroll period registry: group historical records into periods (non-destructively) */
+  if (!Array.isArray(payrollPeriods)) { payrollPeriods = []; changed = true; }
+  [...payrollHistory].reverse().forEach(rec => {
+    if (!rec.periodId) {
+      const key = [rec.periodStart || "", rec.periodEnd || "", rec.payDate || ""].join("|");
+      let period = payrollPeriods.find(p => p.periodKey === key);
+      if (!period) {
+        period = {
+          id: Date.now() + Math.random() * 1000,
+          periodKey: key,
+          start: rec.periodStart || "",
+          end: rec.periodEnd || "",
+          payDate: rec.payDate || "",
+          frequency: rec.payFrequency || "Monthly",
+          status: rec.status === "Paid" ? "PAID" : (rec.status === "Finalized" ? "APPROVED" : rec.status === "Pending Approval" ? "PENDING_APPROVAL" : rec.status === "Cancelled" ? "CANCELLED" : "OPEN"),
+          createdBy: rec.createdBy || (rec.status === "Finalized" || rec.status === "Pending Approval" ? "system (legacy)" : "system"),
+          approvedBy: rec.approvedBy || null,
+          createdAt: rec.createdAt || (rec.date || new Date().toLocaleString()),
+          approvedAt: rec.approvedAt || null
+        };
+        payrollPeriods.push(period);
+      }
+      rec.periodId = period.id;
+      rec.createdBy = rec.createdBy || period.createdBy;
+      rec.approvedBy = rec.approvedBy || period.approvedBy || null;
+      rec.approvedAt = rec.approvedAt || period.approvedAt || null;
+      if (rec.status === "Paid" && !rec.paidBy) rec.paidBy = "system (legacy)";
+      changed = true;
+    }
+  });
+
   // Assign payslip numbers to old records that don't have one, oldest first
   const needsPayslipNo = payrollHistory.filter(rec => !rec.payslipNo);
   if (needsPayslipNo.length > 0) {
@@ -146,16 +203,24 @@ function migrateData() {
   if (changed) saveData();
 }
 
-function addAuditLog(action, details) {
+function addAuditLog(action, details, opts) {
   const actor = currentUser ? currentUser.username : "system";
-  const fullDetails = (details ? details + " " : "") + "(by " + actor + ")";
+  const optsSafe = opts || {};
+  const fullDetails = optsSafe.reason
+    ? `${details ? details + " " : ""}(reason: ${optsSafe.reason}) (by ${actor})"`
+    : `${details ? details + " " : ""}(by ${actor})`;
   auditLog.unshift({
     id: Date.now() + Math.random(),
     timestamp: new Date().toLocaleString(),
+    user: actor,
     action: action,
-    details: fullDetails
+    details: fullDetails,
+    entity: optsSafe.entity || null,
+    entityId: optsSafe.entityId !== undefined ? optsSafe.entityId : null,
+    oldValue: optsSafe.oldValue !== undefined ? optsSafe.oldValue : null,
+    newValue: optsSafe.newValue !== undefined ? optsSafe.newValue : null
   });
-  if (auditLog.length > 300) auditLog = auditLog.slice(0, 300);
+  if (auditLog.length > 1000) auditLog = auditLog.slice(0, 1000);
   localStorage.setItem("auditLog", JSON.stringify(auditLog));
   renderAuditTrail();
 }
@@ -183,6 +248,8 @@ function saveData() {
   localStorage.setItem("auditLog", JSON.stringify(auditLog));
   localStorage.setItem("users", JSON.stringify(users));
   localStorage.setItem("loans", JSON.stringify(loans));
+  localStorage.setItem("loanTransactions", JSON.stringify(loanTransactions));
+  localStorage.setItem("payrollPeriods", JSON.stringify(payrollPeriods));
   localStorage.setItem("recurringDeductions", JSON.stringify(recurringDeductions));
 }
 
@@ -288,7 +355,7 @@ function renderDepartmentList() {
 
 function removeDepartment(name) {
   if (employees.some(emp => emp.department === name)) {
-    alert(`Cannot remove "${name}" — one or more employees are still assigned to it. Reassign them first.`);
+    alert(`Cannot remove "${name}" Ã¢â‚¬â€ one or more employees are still assigned to it. Reassign them first.`);
     return;
   }
   if (!confirm(`Remove department "${name}"?`)) return;
@@ -411,10 +478,12 @@ employeeForm.addEventListener("submit", function(e) {
 
   const salaryHistory = existing ? existing.salaryHistory || [] : [];
   const employmentHistory = existing ? existing.employmentHistory || [] : [];
+  const rateEffectiveDate = document.getElementById("empRateEffectiveDate").value || new Date().toISOString().slice(0, 10);
 
   if (existing && Number(existing.rate) !== rate) {
     salaryHistory.unshift({
       date: new Date().toLocaleString(),
+      effectiveDate: rateEffectiveDate,
       oldRate: existing.rate,
       newRate: rate,
       reason: "Rate updated via employee form"
@@ -449,6 +518,8 @@ employeeForm.addEventListener("submit", function(e) {
     position: newPosition,
     department: newDept,
     rate: rate,
+    payType: document.getElementById("empPayType").value || "Daily",
+    rateEffectiveDate: rateEffectiveDate,
     status: newStatus,
     dateHired: document.getElementById("empDateHired").value,
     contact: document.getElementById("empContact").value.trim(),
@@ -498,6 +569,9 @@ function editEmployee(id) {
   document.getElementById("empContact").value = emp.contact || "";
   document.getElementById("empEmploymentType").value = emp.employmentType || "Regular";
   document.getElementById("empPayFrequency").value = emp.payFrequency || "Monthly";
+  document.getElementById("empPayType").value = emp.payType || "Daily";
+  document.getElementById("empRateEffectiveDate").value = emp.rateEffectiveDate || "";
+  togglePayTypeFields();
   document.getElementById("empBirthdate").value = emp.birthdate || "";
   document.getElementById("empEmail").value = emp.email || "";
   document.getElementById("empAddress").value = emp.address || "";
@@ -533,11 +607,26 @@ function resetEmployeeForm() {
   document.getElementById("empStatus").value = "Active";
   document.getElementById("empEmploymentType").value = "Regular";
   document.getElementById("empPayFrequency").value = "Monthly";
+  document.getElementById("empPayType").value = "Daily";
+  document.getElementById("empRateEffectiveDate").value = "";
+  togglePayTypeFields();
   document.getElementById("empVlBalance").value = 5;
   document.getElementById("empSlBalance").value = 5;
   document.getElementById("empCodePreview").textContent = "Employee ID will be auto-generated";
   const titleEl = document.getElementById("employeeFormTitle");
   if (titleEl) titleEl.textContent = "Add Employee";
+}
+
+function togglePayTypeFields() {
+  const payType = document.getElementById("empPayType") ? document.getElementById("empPayType").value : "Daily";
+  const label = document.getElementById("empRateLabel");
+  if (label) label.textContent = payType === "Monthly" ? "Monthly Rate (â‚±)" : payType === "Hourly" ? "Hourly Rate (â‚±)" : "Daily Rate (â‚±)";
+  const workHoursWrap = document.getElementById("workHoursWrap");
+  if (workHoursWrap) workHoursWrap.style.display = payType === "Hourly" ? "block" : "none";
+  const daysLabel = document.getElementById("daysWorkedLabel");
+  if (daysLabel) daysLabel.textContent = payType === "Hourly" ? "Days Attended (info only)" : "Days Worked";
+  const hint = document.getElementById("payTypeHint");
+  if (hint) hint.textContent = payType === "Monthly" ? "Monthly salary is pro-rated: rate Ã— (days present Ã· scheduled working days of the period)." : payType === "Hourly" ? "Pay = hourly rate Ã— total hours worked." : "Pay = daily rate Ã— days worked.";
 }
 
 /* ---------- Employee detail: salary & employment history ---------- */
@@ -547,7 +636,7 @@ function viewEmployeeDetail(id) {
   if (!emp) return;
   currentDetailEmployeeId = id;
   document.getElementById("employeeDetailPanel").style.display = "block";
-  document.getElementById("employeeDetailTitle").textContent = `${emp.name} — Details`;
+  document.getElementById("employeeDetailTitle").textContent = `${emp.name} Ã¢â‚¬â€ Details`;
 
   const salaryTable = document.getElementById("salaryHistoryTable");
   const salaryHistory = emp.salaryHistory || [];
@@ -816,37 +905,158 @@ function deleteRecurringDeduction(id) {
 
 /* ---------- Payroll calculation (shared by live preview + submit) ---------- */
 
-/* ---------- Statutory government contribution formulas (2026 reference rates) ---------- */
+/* ---------- Statutory government contribution formulas (effective-dated, table-driven) ---------- */
+/*
+ * The contribution/tax rules are read from companySettings.gov so they can be
+ * updated without touching code. ensureGovDefaults() seeds them with the same
+ * rates that were previously hard-coded, so existing payroll results are
+ * NOT silently changed. Verify current rates against the latest official
+ * SSS/PhilHealth/Pag-IBIG/BIR circulars before live payroll.
+ */
+
+function ensureGovDefaults() {
+  if (!companySettings.gov || typeof companySettings.gov !== "object") companySettings.gov = {};
+  const gov = companySettings.gov;
+
+  // SSS — seeded from the published reference (EE 4% on MSC / ER 8% on MSC / EC tiered)
+  // Current compute logic: MSC = clamp(round(comp/500)*500, 5000, 35000); EE=MSC*5%; ER=MSC*10%
+  // Rates below mirror that exact behaviour so results stay identical.
+  if (!gov.sss || typeof gov.sss !== "object") {
+    gov.sss = {
+      effective: "2025-01-01",
+      note: "Reference: SSS contribution schedule (EE 5% / ER 10% of MSC)",
+      eeRate: 0.05,
+      erRate: 0.10,
+      mscMin: 5000,
+      mscMax: 35000,
+      mscStep: 500,
+      ecRate: 0.00,
+      mpfRate: 0.00,
+      rows: [
+        { min: 0, max: 4999.99, msc: 5000, ee: 250, er: 500, ec: 0, mpf: 0 },
+        { min: 5000, max: 5499.99, msc: 5000, ee: 250, er: 500, ec: 0, mpf: 0 }
+      ]
+    };
+    saveData();
+  }
+
+  // PhilHealth — EE 2.5% / ER 2.5% on a base clamped to 10k-100k
+  if (!gov.philhealth || typeof gov.philhealth !== "object") {
+    gov.philhealth = {
+      effective: "2024-01-01",
+      note: "Premium 5% (EE 2.5% / ER 2.5%)",
+      rate: 0.05,
+      eeShare: 0.50,
+      erShare: 0.50,
+      floor: 10000,
+      ceiling: 100000
+    };
+    saveData();
+  }
+
+  // Pag-IBIG — EE 2% / ER 2% on compensation capped at 10k
+  if (!gov.pagibig || typeof gov.pagibig !== "object") {
+    gov.pagibig = {
+      effective: "2025-01-01",
+      note: "HDMF contribution (EE 2% / ER 2% on basis capped at 10k)",
+      eeRate: 0.02,
+      erRate: 0.02,
+      cap: 10000
+    };
+    saveData();
+  }
+
+  // BIR withholding tax (monthly) — same brackets previously hard-coded
+  if (!gov.tax || typeof gov.tax !== "object") {
+    gov.tax = {
+      effective: "2025-01-01",
+      note: "BIR RC 2-2019 (as amended) monthly withholding tax table",
+      exempt: 20833,
+      brackets: [
+        { max: 33333, base: 0, rate: 0.15, over: 20833 },
+        { max: 66667, base: 1875, rate: 0.20, over: 33333 },
+        { max: 166667, base: 8541.8, rate: 0.25, over: 66667 },
+        { max: 666667, base: 33541.8, rate: 0.30, over: 166667 },
+        { max: Infinity, base: 183541.8, rate: 0.35, over: 666667 }
+      ]
+    };
+    saveData();
+  }
+}
+
+function sssMsc(monthlyCompensation) {
+  const cfg = (companySettings.gov && companySettings.gov.sss) || {};
+  const min = cfg.mscMin || 5000;
+  const max = cfg.mscMax || 35000;
+  const step = cfg.mscStep || 500;
+  if (!step || !monthlyCompensation) return min;
+  const msc = Math.round(monthlyCompensation / step) * step;
+  return Math.min(Math.max(msc, min), max);
+}
 
 function computeSSS(monthlyCompensation) {
-  const msc = Math.min(Math.max(Math.round(monthlyCompensation / 500) * 500, 5000), 35000);
-  return Math.round(msc * 0.05);
+  const cfg = (companySettings.gov && companySettings.gov.sss) || {};
+  const eeRate = cfg.eeRate || 0.05;
+  const msc = sssMsc(monthlyCompensation);
+  return Math.round(msc * eeRate);
 }
 
 function computeEmployerSSS(monthlyCompensation) {
-  const msc = Math.min(Math.max(Math.round(monthlyCompensation / 500) * 500, 5000), 35000);
-  return Math.round(msc * 0.10);
+  const cfg = (companySettings.gov && companySettings.gov.sss) || {};
+  const erRate = cfg.erRate || 0.10;
+  const msc = sssMsc(monthlyCompensation);
+  return Math.round(msc * erRate);
 }
 
 function computePhilHealth(basicSalary) {
-  const base = Math.min(Math.max(basicSalary, 10000), 100000);
-  return Math.round((base * 0.05) / 2);
+  const cfg = (companySettings.gov && companySettings.gov.philhealth) || {};
+  const floor = cfg.floor || 10000;
+  const ceiling = cfg.ceiling || 100000;
+  const eeShare = cfg.eeShare || 0.50;
+  const rate = cfg.rate || 0.05;
+  const base = Math.min(Math.max(basicSalary, floor), ceiling);
+  return Math.round(base * rate * eeShare);
+}
+
+function computeEmployerPhilHealth(basicSalary) {
+  const cfg = (companySettings.gov && companySettings.gov.philhealth) || {};
+  const floor = cfg.floor || 10000;
+  const ceiling = cfg.ceiling || 100000;
+  const erShare = cfg.erShare || 0.50;
+  const rate = cfg.rate || 0.05;
+  const base = Math.min(Math.max(basicSalary, floor), ceiling);
+  return Math.round(base * rate * erShare);
 }
 
 function computePagibig(monthlyCompensation) {
-  const base = Math.min(monthlyCompensation, 10000);
-  return Math.round(base * 0.02);
+  const cfg = (companySettings.gov && companySettings.gov.pagibig) || {};
+  const cap = cfg.cap || 10000;
+  const eeRate = cfg.eeRate || 0.02;
+  const base = Math.min(monthlyCompensation, cap);
+  return Math.round(base * eeRate);
+}
+
+function computeEmployerPagibig(monthlyCompensation) {
+  const cfg = (companySettings.gov && companySettings.gov.pagibig) || {};
+  const cap = cfg.cap || 10000;
+  const erRate = cfg.erRate || 0.02;
+  const base = Math.min(monthlyCompensation, cap);
+  return Math.round(base * erRate);
 }
 
 function computeWithholdingTax(taxableIncome) {
-  if (taxableIncome <= 20833) return 0;
-  const brackets = [
-    { max: 33333, base: 0, rate: 0.15, over: 20833 },
-    { max: 66667, base: 1875, rate: 0.20, over: 33333 },
-    { max: 166667, base: 8541.8, rate: 0.25, over: 66667 },
-    { max: 666667, base: 33541.8, rate: 0.30, over: 166667 },
-    { max: Infinity, base: 183541.8, rate: 0.35, over: 666667 }
-  ];
+  const cfg = (companySettings.gov && companySettings.gov.tax) || {};
+  const exempt = cfg.exempt || 20833;
+  if (taxableIncome <= exempt) return 0;
+  const brackets = (cfg.brackets && cfg.brackets.length)
+    ? cfg.brackets
+    : [
+      { max: 33333, base: 0, rate: 0.15, over: 20833 },
+      { max: 66667, base: 1875, rate: 0.20, over: 33333 },
+      { max: 166667, base: 8541.8, rate: 0.25, over: 66667 },
+      { max: 666667, base: 33541.8, rate: 0.30, over: 166667 },
+      { max: Infinity, base: 183541.8, rate: 0.35, over: 666667 }
+    ];
   const b = brackets.find(row => taxableIncome <= row.max);
   return Math.round(b.base + (taxableIncome - b.over) * b.rate);
 }
@@ -1734,9 +1944,10 @@ if (attendanceForm) {
     const nightDiffHours = Number(document.getElementById("attNightDiffHours").value) || 0;
     const holidayDays = Number(document.getElementById("attHolidayDays").value) || 0;
     const holidayType = document.getElementById("attHolidayType").value;
-    const leaveDays = Number(document.getElementById("attLeaveDays").value) || 0;
+    const leavePaidDays = Number(document.getElementById("attPaidLeaveDays").value) ||  0;
+    const leaveUnpaidDays = Number(document.getElementById("attUnpaidLeaveDays").value) || 0;
 
-    if (daysPresent < 0 || daysAbsent < 0 || daysPresent + daysAbsent > 31) {
+    if (daysPresent < 0 || daysAbsent < 0 || daysPresent + daysAbsent + leavePaidDays + leaveUnpaidDays > Math.max(1, workingDaysInPeriod(periodStart, periodEnd))) {
       alert("Days Present and Days Absent must be non-negative and add up to 31 or fewer.");
       return;
     }
@@ -1761,7 +1972,9 @@ if (attendanceForm) {
       nightDiffHours,
       holidayDays,
       holidayType,
-      leaveDays,
+      paidLeaveDays: leavePaidDays,
+      unpaidLeaveDays: leaveUnpaidDays,
+      leaveDays: leavePaidDays + leaveUnpaidDays,
       remarks: document.getElementById("attRemarks").value.trim()
     };
 
@@ -1784,7 +1997,7 @@ function resetAttendanceForm() {
   document.getElementById("attNightDiffHours").value = 0;
   document.getElementById("attHolidayDays").value = 0;
   document.getElementById("attHolidayType").value = "None";
-  document.getElementById("attLeaveDays").value = 0;
+  document.getElementById("attPaidLeaveDays").value =  0;document.getElementById("attUnpaidLeaveDays").value =  0;
 }
 
 function deleteAttendanceRecord(id) {

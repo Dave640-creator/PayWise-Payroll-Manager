@@ -24,10 +24,11 @@
         <button type="submit" class="primary login-submit">Sign In</button>
       </form>
       <div class="login-hint">
-        <p class="muted small">Demo accounts</p>
+        <p class="muted small">Demo accounts (passwords stored as salted hashes in this browser)</p>
         <p class="muted small"><strong>admin</strong> / admin123 &mdash; Admin</p>
         <p class="muted small"><strong>officer</strong> / officer123 &mdash; Payroll Officer</p>
         <p class="muted small"><strong>employee</strong> / employee123 &mdash; Employee</p>
+        <p class="muted small" style="margin-top:6px;">Prototype warning: browser-only storage is not production security.</p>
       </div>
     </div>
   </div>
@@ -199,26 +200,45 @@
 
             <div class="empcode-preview" id="empCodePreview">Employee ID will be auto-generated</div>
 
+            <p class="payslip-section-label">Personal Information</p>
+
             <label>Employee Name</label>
             <input type="text" id="empName" placeholder="Enter employee name" required />
 
-            <label>Position</label>
-            <input type="text" id="empPosition" placeholder="Example: Cashier" required />
+            <div class="form-row-2">
+              <div>
+                <label>Birthdate</label>
+                <input type="date" id="empBirthdate" />
+              </div>
+              <div>
+                <label>Contact Number</label>
+                <input type="text" id="empContact" placeholder="Optional" />
+              </div>
+            </div>
 
-            <label>Department</label>
-            <select id="empDepartment" required>
-              <option value="">Select department</option>
-              <option>Admin</option>
-              <option>Sales</option>
-              <option>Operations</option>
-              <option>IT</option>
-              <option>Finance</option>
-            </select>
+            <label>Email</label>
+            <input type="email" id="empEmail" placeholder="Optional" />
+
+            <label>Address</label>
+            <input type="text" id="empAddress" placeholder="Optional" />
 
             <div class="form-row-2">
               <div>
-                <label>Daily Rate</label>
-                <input type="number" id="dailyRate" min="1" step="0.01" placeholder="Example: 500" required />
+                <label>Emergency Contact</label>
+                <input type="text" id="empEmergencyName" placeholder="Name" />
+              </div>
+              <div>
+                <label>Emergency Phone</label>
+                <input type="text" id="empEmergencyPhone" placeholder="Phone" />
+              </div>
+            </div>
+
+            <p class="payslip-section-label">Employment</p>
+
+            <div class="form-row-2">
+              <div>
+                <label>Position</label>
+                <input type="text" id="empPosition" placeholder="Example: Cashier" required />
               </div>
               <div>
                 <label>Status</label>
@@ -233,14 +253,108 @@
 
             <div class="form-row-2">
               <div>
+                <label>Department</label>
+                <select id="empDepartment" required>
+                  <option value="">Select department</option>
+                  <option>Admin</option>
+                  <option>Sales</option>
+                  <option>Operations</option>
+                  <option>IT</option>
+                  <option>Finance</option>
+                </select>
+              </div>
+              <div>
+                <label>Employment Type</label>
+                <select id="empEmploymentType">
+                  <option value="Regular">Regular</option>
+                  <option value="Probationary">Probationary</option>
+                  <option value="Contractual">Contractual</option>
+                  <option value="Part-time">Part-time</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-row-3">
+              <div>
                 <label>Date Hired</label>
                 <input type="date" id="empDateHired" />
               </div>
               <div>
-                <label>Contact Number</label>
-                <input type="text" id="empContact" placeholder="Optional" />
+                <label>Pay Type</label>
+                <select id="empPayType" onchange="togglePayTypeFields()">
+                  <option value="Daily">Daily</option>
+                  <option value="Monthly">Monthly</option>
+                  <option value="Hourly">Hourly</option>
+                </select>
+              </div>
+              <div>
+                <label>Pay Frequency</label>
+                <select id="empPayFrequency">
+                  <option value="Monthly">Monthly</option>
+                  <option value="Semi-monthly">Semi-monthly</option>
+                  <option value="Weekly">Weekly</option>
+                </select>
               </div>
             </div>
+
+            <p class="payslip-section-label">Compensation</p>
+            <div class="form-row-2">
+              <div>
+                <label id="empRateLabel">Daily Rate</label>
+                <input type="number" id="dailyRate" min="1" step="0.01" placeholder="Example: 500" required />
+              </div>
+              <div>
+                <label>Rate Effective Date</label>
+                <input type="date" id="empRateEffectiveDate" />
+              </div>
+            </div>
+            <p class="muted small" id="rateEffectiveHint">Payroll uses the rate effective for each payroll period.</p>
+
+            <div class="form-row-2">
+              <div>
+                <label>Vacation Leave Balance</label>
+                <input type="number" id="empVlBalance" min="0" step="0.5" value="5" />
+              </div>
+              <div>
+                <label>Sick Leave Balance</label>
+                <input type="number" id="empSlBalance" min="0" step="0.5" value="5" />
+              </div>
+            </div>
+
+            <p class="payslip-section-label">Government IDs</p>
+            <div class="form-row-2">
+              <div>
+                <label>SSS No.</label>
+                <input type="text" id="empSssNo" placeholder="Optional" />
+              </div>
+              <div>
+                <label>PhilHealth No.</label>
+                <input type="text" id="empPhilhealthNo" placeholder="Optional" />
+              </div>
+            </div>
+            <div class="form-row-2">
+              <div>
+                <label>Pag-IBIG No.</label>
+                <input type="text" id="empPagibigNo" placeholder="Optional" />
+              </div>
+              <div>
+                <label>TIN</label>
+                <input type="text" id="empTin" placeholder="Optional" />
+              </div>
+            </div>
+
+            <p class="payslip-section-label">Banking</p>
+            <div class="form-row-2">
+              <div>
+                <label>Bank Name</label>
+                <input type="text" id="empBankName" placeholder="Optional" />
+              </div>
+              <div>
+                <label>Account Number</label>
+                <input type="text" id="empBankAccount" placeholder="Optional" />
+              </div>
+            </div>
+            <p class="muted small">Bank account numbers are masked in normal screens and only included in the approved bank file.</p>
 
             <div class="form-actions">
               <button type="submit" class="primary">Save Employee</button>
@@ -346,9 +460,13 @@
               </div>
 
               <div class="form-row-2">
-                <label style="grid-column: 1 / -1; margin-bottom: -4px;">Leave Days (from approved leaves)</label>
+                <label style="grid-column: 1 / -1; margin-bottom: -4px;">Paid Leave Days (from approved leaves)</label>
                 <div>
-                  <input type="number" id="attLeaveDays" min="0" step="0.5" value="0" />
+                  <input type="number" id="attPaidLeaveDays" min="0" step="0.5" value="0" />
+                </div>
+                <div>
+                  <label>Unpaid Leave Days</label>
+                  <input type="number" id="attUnpaidLeaveDays" min="0" step="0.5" value="0" />
                 </div>
                 <div>
                   <button type="button" class="ghost small-btn" style="margin-top:6px;width:100%;" onclick="loadApprovedLeaveDays()">Load Approved Leave</button>
@@ -477,13 +595,44 @@
             <p class="muted small" id="noActiveEmpHint" style="display:none;">No active employees available. Set an employee's status to Active first.</p>
 
             <div class="table-head" style="margin-top:12px;">
-              <label style="margin:0;">Days Worked</label>
+              <label style="margin:0;" id="daysWorkedLabel">Days Worked</label>
               <button type="button" class="ghost small-btn" onclick="loadFromAttendance()">Load from Attendance</button>
             </div>
             <input type="number" id="daysWorked" min="0" max="31" step="0.5" placeholder="Example: 15" required />
+            <div id="workHoursWrap" style="display:none;">
+              <label>Total Hours Worked (for hourly employees)</label>
+              <input type="number" id="workHours" min="0" step="0.5" placeholder="Example: 160" value="0" required />
+            </div>
+            <p class="muted small" id="payTypeHint"></p>
 
-            <label>Overtime Hours</label>
-            <input type="number" id="overtimeHours" min="0" step="0.5" placeholder="Example: 3" value="0" required />
+            <div class="form-row-3">
+              <div>
+                <label>Overtime Hours</label>
+                <input type="number" id="overtimeHours" min="0" step="0.5" placeholder="Example: 3" value="0" required />
+              </div>
+              <div>
+                <label>Rest Day Hours</label>
+                <input type="number" id="restDayHours" min="0" step="0.5" value="0" />
+              </div>
+              <div>
+                <label>Night Diff Hours</label>
+                <input type="number" id="nightDiffHours" min="0" step="0.5" value="0" />
+              </div>
+            </div>
+            <div class="form-row-2">
+              <div>
+                <label>Holiday Days</label>
+                <input type="number" id="holidayDays" min="0" step="0.5" value="0" />
+              </div>
+              <div>
+                <label>Holiday Type</label>
+                <select id="holidayType">
+                  <option value="None">None</option>
+                  <option value="Regular">Regular Holiday</option>
+                  <option value="Special">Special Non-Working Day</option>
+                </select>
+              </div>
+            </div>
 
             <label>Bonus / Allowance</label>
             <input type="number" id="bonus" min="0" step="0.01" placeholder="Example: 1000" value="0" required />
@@ -492,6 +641,12 @@
               <input type="checkbox" id="autoCompute" onchange="toggleAutoCompute()" checked />
               <span>Auto-compute SSS, PhilHealth, Pag-IBIG &amp; withholding tax</span>
             </label>
+
+            <div id="overrideNoteWrap" style="display:none;">
+              <label>Override Reason (required when auto-compute is off)</label>
+              <input type="text" id="overrideNote" placeholder="e.g. Executed garnishment order no. 123" />
+              <p class="muted small">Manual government deduction amounts are recorded in the audit trail with this reason and your user details.</p>
+            </div>
 
             <div class="deduction-group">
               <p class="payslip-section-label">Deductions</p>
@@ -514,11 +669,21 @@
                 </div>
                 <div id="otherDeductionsList"></div>
               </div>
+
+              <div class="other-deductions">
+                <div class="table-head">
+                  <label style="margin:0;">Loan Deductions</label>
+                  <button type="button" class="ghost small-btn" onclick="loadActiveLoans()">Load Loans</button>
+                </div>
+                <div id="loanDeductionsList"></div>
+                <p class="muted small">Loan balances are only reduced after the payroll run is approved.</p>
+              </div>
             </div>
 
             <div class="live-preview" id="livePreview">
               <div class="lp-row"><span>Gross Pay</span><strong id="lpGross">&#8369;0.00</strong></div>
               <div class="lp-row"><span>Total Deductions</span><strong id="lpDeductions">&#8369;0.00</strong></div>
+              <div class="lp-row"><span>Employer Contributions</span><strong id="lpEmployer" style="color:var(--violet);">&#8369;0.00</strong></div>
               <div class="lp-row"><span>Withholding Tax</span><strong id="lpTax">&#8369;0.00</strong></div>
               <div class="lp-net"><span>Net Pay</span><strong id="lpNet">&#8369;0.00</strong></div>
               <p class="net-warning" id="netWarning" style="display:none;">Deductions exceed earnings — net pay will be negative.</p>
@@ -530,10 +695,16 @@
           <div class="panel payslip">
             <div class="table-head">
               <h2>Payslip Preview</h2>
-              <button class="print" onclick="printPayslip()">
-                <svg viewBox="0 0 24 24"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2M6 14h12v7H6z"/></svg>
-                Print Payslip
-              </button>
+              <div style="display:flex; gap:8px;">
+                <button class="print" id="emailPayslipBtn" style="display:none;" onclick="emailPayslip()">
+                  <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
+                  Email
+                </button>
+                <button class="print" onclick="printPayslip()">
+                  <svg viewBox="0 0 24 24"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2M6 14h12v7H6z"/></svg>
+                  Print Payslip
+                </button>
+              </div>
             </div>
             <div id="payslipOutput" class="receipt-box">
               <div class="empty-state">
@@ -552,9 +723,10 @@
             <h2>Payroll History</h2>
             <div class="table-controls">
               <button class="ghost small-btn" onclick="exportHistoryCSV()">Export CSV</button>
-              <button class="danger" onclick="clearHistory()">
-                <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7m2 0-.8 12.1a2 2 0 0 1-2 1.9H9.8a2 2 0 0 1-2-1.9L7 7"/></svg>
-                Clear History
+              <button class="ghost small-btn" onclick="exportBankFileCSV()" title="Approved/Paid runs only; requires bank details">Bank File</button>
+              <button class="ghost small-btn" onclick="archiveOldRecords()">
+                <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8"/><path d="M10 12h4"/></svg>
+                Archive Old
               </button>
             </div>
           </div>
@@ -582,9 +754,11 @@
             </select>
             <select id="historyStatusFilter" onchange="renderHistory()">
               <option value="">All statuses</option>
+              <option>Pending Approval</option>
               <option>Finalized</option>
               <option>Paid</option>
               <option>Cancelled</option>
+              <option>Archived</option>
             </select>
           </div>
 
@@ -653,6 +827,37 @@
 
         <div class="panel" style="margin-top:18px;">
           <div class="table-head">
+            <h2>Employer Contributions</h2>
+            <span class="muted small">Employer-side costs — never deducted from employee net pay.</span>
+          </div>
+          <div class="stats" id="employerContribCards"></div>
+        </div>
+
+        <div class="panel" style="margin-top:18px;">
+          <div class="table-head">
+            <h2>Government Contributions Report</h2>
+            <button type="button" class="ghost small-btn" onclick="exportGovContribReportCSV()">Export CSV</button>
+          </div>
+          <p class="muted small report-hint">Totals per employee for the filtered pay-date range&amp;middot; excludes cancelled/pending runs.</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Employee</th>
+                  <th>SSS (EE/ER/EC)</th>
+                  <th>PhilHealth (EE/ER)</th>
+                  <th>Pag-IBIG (EE/ER)</th>
+                  <th>Withholding Tax</th>
+                  <th>Employer Cost</th>
+                </tr>
+              </thead>
+              <tbody id="govContribTable"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-top:18px;">
+          <div class="table-head">
             <h2>13th Month Pay</h2>
           </div>
           <div class="filter-bar">
@@ -700,10 +905,18 @@
           </div>
         </div>
 
+        <div class="panel" id="bir2316Panel" style="margin-top:18px; display:none;">
+          <div class="table-head">
+            <h2>BIR Form 2316 (Reference)</h2>
+            <button type="button" class="print" onclick="printBir2316()">Print</button>
+          </div>
+          <div id="bir2316Content"></div>
+        </div>
+
         <div class="panel" style="margin-top:18px;">
           <div class="table-head">
             <h2>Audit Trail</h2>
-            <span class="muted small">Most recent activity first &middot; last 300 entries kept</span>
+            <span class="muted small">Most recent activity first &middot; last 1000 entries kept</span>
           </div>
           <div class="table-wrap audit-wrap">
             <table>
@@ -767,6 +980,155 @@
         </div>
 
         <div class="panel" style="margin-top:18px;">
+          <div class="table-head">
+            <h2>Government Contribution Rates</h2>
+            <span class="muted small">Effective-dated &amp; table-driven — update when a new circular takes effect</span>
+          </div>
+          <form id="govSettingsForm" class="form-card" style="padding:0;">
+            <p class="payslip-section-label">SSS Contribution Table</p>
+            <div class="form-row-2">
+              <div>
+                <label>Effective Date</label>
+                <input type="date" id="govSssEffective" required />
+              </div>
+              <div>
+                <label>Reference Note</label>
+                <input type="text" id="govSssNote" placeholder="e.g. SSS Circular No. 2024-057" />
+              </div>
+            </div>
+            <label>Rows — Format: min,max,MSC,Employee,Employer,EC,MPF (one per line)</label>
+            <textarea id="govSssTable" rows="8" style="font-family:var(--font-mono); font-size:12px;"></textarea>
+            <p class="muted small">Seeded rows use the published 2025 reference (EE 4% / ER 8%, EC tiered). Always verify with the latest official SSS circular before live payroll.</p>
+
+            <p class="payslip-section-label">PhilHealth</p>
+            <div class="form-row-3">
+              <div><label>Premium Rate (%)</label><input type="number" id="govPhRate" min="0" step="0.01" /></div>
+              <div><label>Floor (₱)</label><input type="number" id="govPhFloor" min="0" step="0.01" /></div>
+              <div><label>Ceiling (₱)</label><input type="number" id="govPhCeiling" min="0" step="0.01" /></div>
+            </div>
+            <div class="form-row-3">
+              <div><label>Employee Share (%)</label><input type="number" id="govPhEe" min="0" max="100" step="0.01" /></div>
+              <div><label>Employer Share (%)</label><input type="number" id="govPhEr" min="0" max="100" step="0.01" /></div>
+              <div><label>Effective Date</label><input type="date" id="govPhEffective" /></div>
+            </div>
+
+            <p class="payslip-section-label">Pag-IBIG</p>
+            <div class="form-row-3">
+              <div><label>Employee Rate (%)</label><input type="number" id="govPgEe" min="0" step="0.01" /></div>
+              <div><label>Employer Rate (%)</label><input type="number" id="govPgEr" min="0" step="0.01" /></div>
+              <div><label>Compensation Cap (₱)</label><input type="number" id="govPgCap" min="0" step="0.01" /></div>
+            </div>
+            <div class="form-row-2">
+              <div><label>Effective Date</label><input type="date" id="govPgEffective" /></div>
+              <div><label>Reference Note</label><input type="text" id="govPgNote" placeholder="e.g. HDMF circular raising cap" /></div>
+            </div>
+
+            <p class="payslip-section-label">BIR Withholding Tax Table (monthly)</p>
+            <div class="form-row-2">
+              <div><label>Monthly Exemption (₱)</label><input type="number" id="govBirExempt" min="0" step="0.01" /></div>
+              <div><label>Effective Date</label><input type="date" id="govBirEffective" /></div>
+            </div>
+            <label>Brackets — Format: min,max,base,ratePct,over (one per line)</label>
+            <textarea id="govBirTable" rows="5" style="font-family:var(--font-mono); font-size:12px;"></textarea>
+            <p class="muted small">Basis: taxable monthly compensation minus SSS/PhilHealth/Pag-IBIG employee shares. Verify current BIR rules before filing.</p>
+            <button type="submit" class="primary" style="margin-top:16px;">Save Government Rates</button>
+          </form>
+        </div>
+
+        <div class="panel" style="margin-top:18px;">
+          <div class="table-head">
+            <h2>Payroll Rules &amp; Approvals</h2>
+          </div>
+          <form id="payrollRulesForm" class="form-card" style="padding:0;">
+            <div class="form-row-3">
+              <div><label>Overtime Multiplier</label><input type="number" id="ruleOt" min="1" step="0.01" /></div>
+              <div><label>Rest Day Multiplier</label><input type="number" id="ruleRest" min="1" step="0.01" /></div>
+              <div><label>Night Diff Multiplier (hourly)</label><input type="number" id="ruleNight" min="0" step="0.01" /></div>
+            </div>
+            <div class="form-row-3">
+              <div><label>Regular Holiday Multiplier</label><input type="number" id="ruleHolidayReg" min="1" step="0.01" /></div>
+              <div><label>Special Holiday Multiplier</label><input type="number" id="ruleHolidaySpec" min="1" step="0.01" /></div>
+              <div><label>Standard Hours / Day</label><input type="number" id="ruleStdHours" min="1" step="0.5" /></div>
+            </div>
+            <label class="auto-toggle" style="margin-top:14px;">
+              <input type="checkbox" id="ruleMakerChecker" />
+              <span>Maker-Checker: every payroll run starts Pending Approval,and a creator cannot approve theirown run</span>
+            </label>
+            <button type="submit" class="primary" style="margin-top:16px;">Save Rules</button>
+          </form>
+        </div>
+
+        <div class="panel" style="margin-top:18px;">
+          <div class="table-head">
+            <h2>Holiday Calendar</h2>
+            <span class="muted small">Auto-suggests holiday pay support and counts scheduled working days.</span
+          </div>
+          <form id="holidayForm" class="form-card" style="padding:0; margin-bottom:14px;">
+            <div class="form-row-3">
+              <div><label>Date</label><input type="date" id="holidayDate" required /></div>
+              <div><label>Holiday Name</label><input type="text" id="holidayName" placeholder="e.g. Independence Day" required /></div>
+              <div>
+                <label>Type</label>
+                <select id="holidayTypeSetting" required><option value="Regular">Regular Holiday</option><option value="Special">Special Non-Working Day</option></select>
+              </div>
+            </div>
+            <button type="submit" class="primary" style="margin-top:14px;">Add Holiday</button>
+          </form>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Date</th><th>Name</th><th>Type</th><th>Action</th></tr></thead>
+              <tbody id="holidayListTable"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-top:18px;">
+          <div class="table-head">
+            <h2>Payroll Periods</h2>
+            <span class="muted small">Auto-created when payroll is generated — stops overlapping periods for the same frequency.</span
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Period</th><th>Pay Date</th><th>Frequency</th><th>Status</th><th>Created By</th><th>Approved By</th></tr></thead
+              <tbody id="payrollPeriodsTable"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-top:18px;">
+          <div class="table-head">
+            <h2>Departments</h2>
+          </div>
+          <form id="departmentForm" class="form-card" style="padding:0; margin-bottom:14px;">
+            <div class="form-row-2" style="align-items:flex-end;">
+              <div><label>New Department</label><input type="text" id="newDepartmentName" placeholder="e.g. HR" required /></div>
+              <div><button type="submit" class="ghost small-btn">Add</button></div>
+            </div>
+          </form>
+          <div id="departmentList" class="dept-manage-list"></div>
+        </div>
+
+        <div class="panel" style="margin-top:18px;">
+          <div class="table-head">
+            <h2>Locked Payroll Periods</h2>
+            <span class="muted small">Prevents re-running payroll for these dates (history records remain).</span
+          </div>
+          <form id="lockPeriodForm" class="form-card" style="padding:0; margin-bottom:14px;">
+            <div class="form-row-2">
+              <div><label>From</label><input type="date" id="lockPeriodStart" required /></div>
+              <div><label>To</label><input type="date" id="lockPeriodEnd" required /></div>
+            </div>
+            <button type="submit" class="ghost small-btn" style="margin-top:12px;">Lock Period</button>
+          </form>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>From</th><th>To</th><th>Action</th></tr></thead
+              <tbody id="lockedPeriodsTable"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-top:18px;">
           <h2>Backup &amp; Restore</h2>
           <p class="muted form-hint">Since data is stored in your browser, download a backup regularly. Restoring will replace all current data.</p>
           <div class="backup-actions">
@@ -786,7 +1148,7 @@
           <div class="table-head">
             <h2>Users &amp; Roles</h2>
           </div>
-          <p class="muted form-hint">Passwords are stored in this browser only, in plain text, for demo purposes. This is not a secure authentication system &mdash; a real deployment needs a server-side login.</p>
+          <p class="muted form-hint">Passwords are stored in this browser only, as salted hashes, for demo purposes. Frontend-only role checks are not real security &mdash; a real deployment needs a server-side login and database.</p>
 
           <div class="grid-two">
             <form id="userForm" class="form-card" style="padding:0;">
@@ -850,6 +1212,53 @@
                 </tr>
               </thead>
               <tbody id="myPayslipsTable"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-top:18px;">
+          <div class="table-head">
+            <h2>My Leave Requests</h2>
+            <span class="muted small">Submitted as Pending &mdash; an Admin approves/rejects it.</span
+          </div>
+          <form id="myLeaveForm" class="form-card" style="padding:0; margin-bottom:14px;">
+            <div class="form-row-3">
+              <div>
+                <label>Leave Type</label>
+                <select id="myLeaveType">
+                  <option value="Vacation Leave">Vacation Leave</option>
+                  <option value="Sick Leave">Sick Leave</option>
+                  <option value="Emergency Leave">Emergency Leave</option>
+                  <option value="Unpaid Leave">Unpaid Leave</option>
+                </select>
+              </div>
+              <div><label>Start</label><input type="date" id="myLeaveStart" required /></div>
+              <div><label>End</label><input type="date" id="myLeaveEnd" required /></div>
+            </div>
+            <label>Reason</label>
+            <input type="text" id="myLeaveReason" placeholder="Optional" />
+            <button type="submit" class="primary" style="margin-top:14px;">Submit Leave Request</button>
+          </form>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Type</th><th>Dates</th><th>Days</th><th>Status</th></tr>
+              </thead>
+              <tbody id="myLeaveTable"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-top:18px;">
+          <div class="table-head">
+            <h2>My Attendance</h2>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Period</th><th>Present</th><th>Absent</th><th>Paid Leave</th><th>Unpaid Leave</th><th>OT / Rest / ND</th></tr>
+              </thead>
+              <tbody id="myAttendanceTable"></tbody>
             </table>
           </div>
         </div>
